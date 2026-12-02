@@ -8,14 +8,17 @@ use freo::sim::run::{run_blocking, SimInput, SimOutput};
 use freo::sketch::sketch::Sketch;
 
 /// Bar along X: 0..len, section w (Z) × t (Y), bottom on the TOP plane.
-fn bar(len: f64, w: f64, t: f64) -> regen::RegenResult {
+fn bar_model(len: f64, w: f64, t: f64) -> ModelData {
     let mut m = ModelData::new_part("BAR");
     let FeatureKind::Extrude(mut e) = FeatureKind::new_extrude() else { unreachable!() };
     e.plane = Some(PlaneRef::Datum(TOP_ID));
     e.sketch = Sketch::rect(len, w, len / 2.0, 0.0);
     e.depth = Dim::v(t);
     m.features.push(Feature { id: 10, name: "Profil 1".into(), suppressed: false, hidden: false, kind: FeatureKind::Extrude(e) });
-    let r = regen::run(&m);
+    m
+}
+fn bar(len: f64, w: f64, t: f64) -> regen::RegenResult {
+    let r = regen::run(&bar_model(len, w, t));
     assert!(r.errors.is_empty(), "{:?}", r.errors);
     r
 }
@@ -273,4 +276,176 @@ fn study_through_the_app() {
     app.sim_tick(&ctx);
     assert!(app.sim.job.is_some(), "a changed study is solved again");
     app.sim_export_csv_to_for_test(&std::env::temp_dir().join("freo_sim_test.csv"));
+}
+
+#[test]
+fn end_face_traction_gives_uniform_uniaxial_stress() {
+    let r = bar(30.0, 6.0, 4.0);
+    let mut s = Study::new(1, "Zug".into(), StudyKind::Structural);
+    s.items.push(item(1, ItemKind::Symmetry, vec![face(&r, -V3::X), face(&r, -V3::Y), face(&r, -V3::Z)]));
+    let mut load = item(2, ItemKind::Force, vec![face(&r, V3::X)]);
+    load.vec = [240.0, 0.0, 0.0];
+    s.items.push(load);
+    let out = solve(&r, s, 0.0);
+    for row in &out.table.1 {
+        let (x, ux, vm) = (row[0], row[3], row[6]);
+        assert!((vm - 10.0).abs() < 1e-8, "stress at {x} mm = {vm}");
+        assert!((ux - x * 10.0 / 210000.0).abs() < 1e-11);
+    }
+}
+
+#[test]
+fn a_pure_oblique_couple_has_the_requested_resultant() {
+    let r = bar(28.0, 10.0, 3.0);
+    let mut s = Study::new(1, "Moment".into(), StudyKind::Structural);
+    s.items.push(item(1, ItemKind::Fixed, vec![face(&r, -V3::X)]));
+    let mut load = item(2, ItemKind::Moment, vec![face(&r, V3::X)]);
+    load.vec = [140.0, -90.0, 60.0];
+    s.items.push(load);
+    let out = solve(&r, s, 0.0);
+    for (name, sign) in [("Lastmoment um Netzmitte", 1.0), ("Reaktionsmoment um Netzmitte", -1.0)] {
+        let value = &out.summary.iter().find(|(k, _)| k == name).unwrap().1;
+        let xyz: Vec<f64> = value.trim_start_matches('(').trim_end_matches(") N·mm").split(", ").map(|s| s.parse().unwrap()).collect();
+        assert!((V3::from_slice(&xyz) - V3::new(140.0, -90.0, 60.0) * sign).length() < 1e-6);
+    }
+}
+
+fn report<'a>(out: &'a SimOutput, name: &str) -> &'a str {
+    &out.summary.iter().find(|(k, _)| k == name).unwrap_or_else(|| panic!("missing report entry {name}")).1
+}
+fn reported_number(out: &SimOutput, name: &str) -> f64 {
+    report(out, name).split_whitespace().next().unwrap().parse().unwrap()
+}
+fn reported_vector(out: &SimOutput, name: &str) -> V3 {
+    let xyz = report(out, name).split_once('(').unwrap().1.split_once(')').unwrap().0;
+    let components: Vec<f64> = xyz.split(',').map(|s| s.trim().parse().unwrap()).collect();
+    V3::from_slice(&components)
+}
+
+#[test]
+fn real_world_rain_sun_and_radiation_balance() {
+    let part = bar(20.0, 10.0, 5.0);
+    let mut study = Study::new(1, "Wetter".into(), StudyKind::RealWorld);
+    let env = &mut study.environment;
+    env.latitude_deg = 23.45;
+    env.solar_w_m2 = 800.0;
+    env.absorptivity = 0.75;
+    env.rain_mm_h = 3.6;
+    env.rain_c = 10.0;
+    let day = solve(&part, study.clone(), 0.0);
+    // Near summer-solstice local noon the horizontal 200 mm² top receives
+    // nearly all the direct radiation. The very small side contribution is positive.
+    let sunlight = reported_number(&day, "Absorbierte Sonnenleistung");
+    assert!((sunlight - 0.120).abs() < 0.001, "{sunlight} W");
+    assert!((reported_number(&day, "Auftreffender Regen") - 0.000720).abs() < 1e-8);
+    assert!(field(&day, "Temperatur").min > 20.0);
+    assert!(reported_number(&day, "Wärmeabgabe an Regen") > 0.0);
+    assert!(reported_number(&day, "Langwellige Wärmeabgabe") > 0.0);
+    assert!(day.disps.is_empty());
+    study.environment.utc_hour = 0.0;
+    let night = solve(&part, study, 0.0);
+    assert_eq!(reported_number(&night, "Absorbierte Sonnenleistung"), 0.0);
+    assert!(field(&night, "Temperatur").max < 20.0);
+    assert!(field(&night, "Temperatur").min > 10.0);
+    assert!(reported_number(&night, "Langwellige Wärmeabgabe") < 0.0);
+    for out in [&day, &night] {
+        let residual = reported_number(out, "Rest der Wärmebilanz");
+        eprintln!("Real World: absorbed sunlight {} W; heat balance residual {residual:.3e} W", reported_number(out, "Absorbierte Sonnenleistung"));
+        assert!(residual.abs() < 1e-7, "{residual} W");
+    }
+}
+
+#[test]
+fn real_world_thermal_expansion_pressure_and_buoyancy() {
+    let part = bar(100.0, 10.0, 10.0);
+    let mut s = Study::new(1, "Luft".into(), StudyKind::RealWorld);
+    s.environment.air_c = 40.0;
+    s.environment.humidity_pct = 0.0;
+    for (i, n) in [-V3::X, -V3::Y, -V3::Z].into_iter().enumerate() {
+        s.items.push(item(i as u64 + 1, ItemKind::Symmetry, vec![face(&part, n)]));
+    }
+    let mat = material(&s.material);
+    let hot = solve(&part, s.clone(), 0.0);
+    let t = field(&hot, "Temperatur");
+    assert!((t.min - 40.0).abs() < 1e-5 && (t.max - 40.0).abs() < 1e-5);
+    let ux = field(&hot, "Verschiebung X").max as f64;
+    assert!((ux - mat.alpha * 20.0 * 100.0).abs() < 2e-6, "{ux} mm");
+    let g = reported_number(&hot, "Fallbeschleunigung (−Y)");
+    let volume_m3 = 1e-5;
+    let rho = 101325.0 / (287.05 * 313.15);
+    let buoyancy = reported_number(&hot, "Luftauftrieb (+Y)");
+    assert!((buoyancy - rho * g * volume_m3).abs() < 5.1e-7, "{buoyancy} N");
+    assert!((reported_vector(&hot, "Umweltlast gesamt (X, Y, Z)").y + (mat.rho - rho) * g * volume_m3).abs() < 1e-6);
+    // Hold the weather and weight fixed. Lowering the stress-free pressure by
+    // 200 hPa adds a uniform 0.02 MPa hydrostatic compression at every node.
+    s.environment.reference_pressure_hpa -= 200.0;
+    let compressed = solve(&part, s, 0.0);
+    let col = hot.table.0.iter().position(|c| c == "ux_mm").unwrap();
+    let strain = -0.020 * (1.0 - 2.0 * mat.nu) / mat.e;
+    let error = hot.table.1.iter().zip(&compressed.table.1).map(|(a, b)| ((b[col] - a[col]) - a[0] * strain).abs()).fold(0.0, f64::max);
+    eprintln!("Real World: 100 mm steel bar at +20 K: {ux:.9} mm; maximum error in the added hydrostatic displacement: {error:.3e} mm");
+    assert!(error < 2e-9, "max differential displacement error {error:e} mm");
+}
+
+#[test]
+fn real_world_wind_load_reaches_the_supports() {
+    let part = bar(40.0, 40.0, 40.0);
+    let mut s = Study::new(1, "Wind".into(), StudyKind::RealWorld);
+    s.environment.wind_m_s = [10.0, 0.0, 0.0];
+    s.items.push(item(1, ItemKind::Fixed, vec![face(&part, -V3::Y)]));
+    let out = solve(&part, s, 0.0);
+    let fx = reported_vector(&out, "Windkraft (X, Y, Z)").x;
+    assert!(fx > 0.03 && fx < 0.3, "{fx} N");
+    assert!((reported_vector(&out, "Reaktionskraft").x + fx).abs() < 1e-4);
+    assert!((reported_vector(&out, "Umweltlast gesamt (X, Y, Z)").x - fx).abs() < 1e-6);
+    assert!(reported_number(&out, "Luft-Wärmeübergang (Schätzung)") > 5.0);
+    assert!(!out.lines.is_empty());
+    let wall = field(&out, "Luftdruck außen");
+    let front: Vec<_> = out.surface.pos.iter().zip(&wall.vals).filter(|(p, v)| p[0] < 0.01 && v.is_finite()).map(|(_, v)| f64::from(*v)).collect();
+    let pressure = front.iter().sum::<f64>() / front.len() as f64;
+    assert!(pressure > 101345.0 && pressure < 101425.0, "windward pressure {pressure} Pa");
+}
+
+#[test]
+fn real_world_study_round_trips_and_old_studies_load() {
+    let mut legacy = serde_json::to_value(Study::new(9, "S".into(), StudyKind::Structural)).unwrap();
+    legacy.as_object_mut().unwrap().remove("environment");
+    assert_eq!(serde_json::from_value::<Study>(legacy).unwrap().environment, Environment::default());
+    let mut part = ModelData::new_part("WETTER");
+    let mut world = Study::new(10, "Standort".into(), StudyKind::RealWorld);
+    world.environment.wind_m_s = [4.0, 0.0, -1.0];
+    world.environment.elevation_m = 516.0;
+    world.environment.radiant_c = Some(-5.0);
+    part.sims.push(world.clone());
+    let restored: ModelData = serde_json::from_slice(&serde_json::to_vec(&part).unwrap()).unwrap();
+    assert_eq!(restored.sims[0], world);
+}
+
+#[test]
+fn real_world_recalculates_site_changes_without_supports_in_the_app() {
+    use freo::app::{App, Tab};
+    let mut app = App::new(None);
+    app.data = bar_model(20.0, 10.0, 5.0);
+    app.regenerate(false);
+    app.tab = Tab::LiveSim;
+    app.sim.fidelity = 0.0;
+    app.sim_new_study(StudyKind::RealWorld);
+    assert!(app.sim.settings_open && app.sim_study().unwrap().items.is_empty());
+    let ctx = eframe::egui::Context::default();
+    let solve_current = |app: &mut App| {
+        app.sim_tick(&ctx);
+        assert!(app.sim.job.is_some());
+        assert!(app.sim.out.is_none(), "a changed site must not display the previous result");
+        let start = std::time::Instant::now();
+        while app.sim.job.is_some() {
+            assert!(start.elapsed().as_secs() < 60);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            app.sim_tick(&ctx);
+        }
+        assert!(app.sim.error.is_none(), "{:?}", app.sim.error);
+        field(app.sim.out.as_ref().unwrap(), "Temperatur").max
+    };
+    assert!((solve_current(&mut app) - 20.0).abs() < 1e-5);
+    app.commit("", |part| part.sims[0].environment.air_c = 31.5);
+    assert!((solve_current(&mut app) - 31.5).abs() < 1e-5);
 }

@@ -946,6 +946,58 @@ pub fn edge_corners(chains: &[EdgeChain], tol: f64) -> Vec<(V3, Vec<usize>)> {
     out
 }
 
+/// The vertex blend for a corner `p` where the rounded chains `list` (of `done`: chain and its
+/// constant circular radius) meet: the three faces' normals on the side the blend tool fills,
+/// the radius of the round opposite each face and whether the corner is convex. None when the
+/// corner is no three-round corner the blend handles (Standard leaves it as the rounds cut it);
+/// with `sphere` (Kugelecke) that is an error, and so are unequal radii.
+pub fn corner_blend(done: &[(EdgeChain, Option<f64>)], p: V3, list: &[usize], tol: f64, sphere: bool) -> Result<Option<([V3; 3], [f64; 3], bool)>, String> {
+    let bad = || {
+        if sphere {
+            Err("Kugelecke: drei Kanten mit gleichem, konstantem Kreisradius müssen sich in der Ecke treffen.".to_string())
+        } else {
+            Ok(None)
+        }
+    };
+    if list.len() != 3 || list.iter().any(|&i| done[i].1.is_none()) {
+        return bad();
+    }
+    let convex = done[list[0]].0.convex;
+    if list.iter().any(|&i| done[i].0.convex != convex) {
+        return bad();
+    }
+    let mut normals: Vec<V3> = vec![];
+    let mut pairs: Vec<(V3, V3, f64)> = vec![];
+    for &i in list {
+        let c = &done[i].0;
+        let k = if (c.points[0] - p).length() < tol { 0 } else { c.points.len() - 1 };
+        for n in [c.n_a[k], c.n_b[k]] {
+            if !normals.iter().any(|m| m.dot(n) > 1.0 - 1e-4) {
+                normals.push(n);
+            }
+        }
+        pairs.push((c.n_a[k], c.n_b[k], done[i].1.unwrap()));
+    }
+    if normals.len() != 3 {
+        return if sphere { Err("Kugelecke: in der Ecke müssen genau drei Flächen zusammenkommen.".into()) } else { Ok(None) };
+    }
+    // the round opposite face k runs between the other two
+    let mut radii = [0.0; 3];
+    for k in 0..3 {
+        let (a, b) = (normals[(k + 1) % 3], normals[(k + 2) % 3]);
+        let same = |x: V3, y: V3| x.dot(y) > 1.0 - 1e-4;
+        match pairs.iter().find(|(x, y, _)| (same(*x, a) && same(*y, b)) || (same(*x, b) && same(*y, a))) {
+            Some(q) => radii[k] = q.2,
+            None => return bad(),
+        }
+    }
+    if sphere && (radii.iter().any(|r| (r - radii[0]).abs() > 1e-6) || !convex) {
+        return bad();
+    }
+    let s = if convex { 1.0 } else { -1.0 };
+    Ok(Some(([normals[0] * s, normals[1] * s, normals[2] * s], radii, convex)))
+}
+
 /// The transition stored for a corner (Standard when none is).
 pub fn transition_at(list: &[Transition], p: V3, tol: f64) -> TransitionKind {
     list.iter().find(|t| (t.point - p).length() < tol).map(|t| t.kind).unwrap_or_default()
@@ -1971,32 +2023,27 @@ impl<'a> Regen<'a> {
                         done.push((c.clone(), if constant { Some(a) } else { None }));
                     }
                 }
-                // Übergänge: spherical corners where three rounds of one radius meet
+                // Übergänge: where three rounds meet in a corner, a vertex blend joins them
+                // tangentially (Standard); with Kugelecke the three radii must be equal, so the
+                // corner is a sphere octant
                 let chains: Vec<EdgeChain> = done.iter().map(|x| x.0.clone()).collect();
                 for (p, list) in edge_corners(&chains, tol) {
-                    if d.surface || transition_at(&d.transitions, p, tol) != TransitionKind::Sphere {
+                    if d.surface {
                         continue;
                     }
-                    let radii: Vec<Option<f64>> = list.iter().map(|&i| done[i].1).collect();
-                    let r = match radii[0] {
-                        Some(r) if list.len() == 3 && radii.iter().all(|x| x.map_or(false, |x| (x - r).abs() < 1e-6)) && list.iter().all(|&i| done[i].0.convex) => r,
-                        _ => return Err("Kugelecke: drei konvexe Kanten mit gleichem, konstantem Kreisradius müssen sich in der Ecke treffen.".into()),
-                    };
-                    let mut normals: Vec<V3> = vec![];
-                    for &i in &list {
-                        let c = &done[i].0;
-                        let k = if (c.points[0] - p).length() < tol { 0 } else { c.points.len() - 1 };
-                        for n in [c.n_a[k], c.n_b[k]] {
-                            if !normals.iter().any(|m| m.dot(n) > 1.0 - 1e-4) {
-                                normals.push(n);
+                    let sphere = transition_at(&d.transitions, p, tol) == TransitionKind::Sphere;
+                    match corner_blend(&done, p, &list, tol, sphere) {
+                        Ok(Some((normals, radii, convex))) => {
+                            let tool = builders::vertex_blend_tool(p, normals, radii, &mut self.tags, fid);
+                            match tool {
+                                Some(tool) => cur = if convex { csg::subtract_local(&cur, &tool) } else { csg::union_local(&cur, &tool) },
+                                None if sphere => return Err("Kugelecke: die Flächen der Ecke sind nicht unabhängig.".into()),
+                                None => {}
                             }
                         }
+                        Ok(None) => {}
+                        Err(e) => return Err(e),
                     }
-                    if normals.len() != 3 {
-                        return Err("Kugelecke: in der Ecke müssen genau drei Flächen zusammenkommen.".into());
-                    }
-                    let tool = builders::sphere_corner_tool(p, [normals[0], normals[1], normals[2]], r, &mut self.tags, fid).ok_or("Kugelecke: die Flächen der Ecke sind nicht unabhängig.")?;
-                    cur = csg::subtract_local(&cur, &tool);
                 }
                 self.res.tools.insert(fid, ToolBody { polys: shown, op: Op::Cut });
                 if d.surface {
@@ -2547,7 +2594,77 @@ impl<'a> Regen<'a> {
                     self.set_polys(cur);
                 }
             }
+            FeatureKind::Flex(d) => self.flex(fid, d)?,
         }
+        Ok(())
+    }
+
+    /// Flexible Modellierung: the faces are found again in this regeneration and edited.
+    fn flex(&mut self, fid: u64, d: &FlexDef) -> Result<(), String> {
+        use super::flex::{self, Edit};
+        if self.polys.is_empty() {
+            return Err("Es gibt noch keinen Volumenkörper zum Bearbeiten.".into());
+        }
+        // only the current body is edited
+        let t = if self.bodies.len() > 1 { Arc::new(Topology::new(&self.polys)) } else { self.topo() };
+        let set = flex::find_faces(&t, &d.faces)?;
+        let axis = |k: FlexDir| -> V3 {
+            match k {
+                FlexDir::Normal => {
+                    let f = &t.faces[set[0]];
+                    if f.planar {
+                        f.normal
+                    } else {
+                        t.surface_ref(set[0]).normal
+                    }
+                }
+                FlexDir::X => V3::X,
+                FlexDir::Y => V3::Y,
+                FlexDir::Z => V3::Z,
+            }
+        };
+        let edit = match d.op {
+            FlexOp::Move => {
+                let dist = self.e(&d.distance)?;
+                let rot = match d.rot_axis {
+                    Some(a) => {
+                        let ang = self.e(&d.angle)?;
+                        (ang.abs() > 1e-12).then(|| (axis(a), ang.to_radians()))
+                    }
+                    None => None,
+                };
+                Edit::Move { shift: axis(d.dir) * dist, rot }
+            }
+            FlexOp::Offset => Edit::Offset(self.e(&d.distance)?),
+            FlexOp::Modify => Edit::Modify(self.e(&d.distance)?),
+            FlexOp::Replace => {
+                let fr = self.plane(&d.target).map_err(|_| "Die Zielebene wählen (Bezugsebene oder ebene Fläche).".to_string())?;
+                let n = fr.z();
+                Edit::Replace { n, w: n.dot(fr.origin) }
+            }
+            FlexOp::Remove => Edit::Remove,
+            FlexOp::Mirror => {
+                let fr = self.plane(&d.target).map_err(|_| "Die Spiegelebene wählen.".to_string())?;
+                Edit::Copy(vec![Xform::mirror(&fr)])
+            }
+            FlexOp::Pattern => {
+                let n = self.e(&d.count)?.round();
+                if !(1.0..=200.0).contains(&n) {
+                    return Err("Die Anzahl muss zwischen 1 und 200 liegen.".into());
+                }
+                let step = self.e(&d.distance)?;
+                if step.abs() < 1e-9 {
+                    return Err("Der Abstand darf nicht 0 sein.".into());
+                }
+                let u = axis(d.dir);
+                Edit::Copy((1..n as usize).map(|i| Xform::translation(u * (step * i as f64))).collect())
+            }
+        };
+        let tag = self.tags.next(fid);
+        let data = self.data;
+        let soft: HashSet<u32> = self.tags.owner.iter().filter(|(_, id)| data.feature(**id).is_some_and(|f| matches!(f.kind, FeatureKind::Round(_)))).map(|(t, _)| *t).collect();
+        let out = flex::apply(&self.polys, &t, &set, &edit, tag, &soft)?;
+        self.set_polys(out);
         Ok(())
     }
 }

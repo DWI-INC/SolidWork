@@ -452,3 +452,38 @@ fn layer_events_pause_and_change_filament() {
     assert_eq!(s.layer_colors(50)[29], s.filament.color);
     assert_eq!(s.layer_colors(50)[30], [0, 0, 255]);
 }
+
+/// A huge print stays within the preview's geometry budget (it used to build gigabytes of
+/// tubes and freeze the machine), and the layer and move sliders still map onto it.
+#[test]
+fn preview_geometry_is_bounded_for_huge_prints() {
+    use freo::app::print3d::{build_beads, BEAD_BUDGET};
+    use freo::slicer::gcode::{Kind, Move};
+    use freo::slicer::plan::Role;
+    let mv = |a: [f32; 3], b: [f32; 3], kind: Kind| Move { a, b, kind, role: Role::SparseInfill, width: 0.45, height: 0.2, speed: 100.0, fan: 1.0, temp: 210.0, e: 0.01, layer: 0, t: 0.0 };
+    // 4 M tiny segments along gently curving waves, with a travel every 2000
+    let mut moves = Vec::with_capacity(4_000_000);
+    let mut p = [0.0f32, 0.0, 0.2];
+    for i in 0..4_000_000u32 {
+        if i % 2000 == 0 {
+            let q = [p[0], p[1] + 1.0, p[2]];
+            moves.push(mv(p, q, Kind::Travel));
+            p = q;
+        }
+        let x = p[0] + 0.05;
+        let q = [x, (x * 0.8).sin() * 2.0 + (i / 2000) as f32, p[2]];
+        moves.push(mv(p, q, Kind::Extrude));
+        p = q;
+    }
+    let b = build_beads(&moves);
+    assert!(b.point_move.len() <= BEAD_BUDGET, "{} points", b.point_move.len());
+    assert!(b.point_move.len() > 10_000, "the shape survives");
+    assert_eq!(b.pos.len(), b.point_move.len() * 12);
+    // slider offsets never go backwards and end at the full index count
+    assert!(b.idx_before.windows(2).all(|w| w[0] <= w[1]));
+    assert_eq!(*b.idx_before.last().unwrap() as usize, b.idx.len());
+    assert!(b.idx.iter().all(|&v| (v as usize) < b.pos.len() / 3));
+    // a small print keeps every point
+    let small: Vec<Move> = (0..100).map(|i| mv([i as f32, (i % 2) as f32, 0.2], [(i + 1) as f32, ((i + 1) % 2) as f32, 0.2], Kind::Extrude)).collect();
+    assert_eq!(build_beads(&small).point_move.len(), 101);
+}

@@ -5,6 +5,7 @@
 //! with the placements of every component occurrence.
 
 use crate::kernel::math::*;
+use crate::kernel::spline::{KnotVector, NurbsCurve, NurbsSurface};
 use crate::kernel::triangulate::triangulate;
 use glam::DMat3;
 use std::collections::HashMap;
@@ -285,77 +286,32 @@ impl Ax {
     }
 }
 
-#[derive(Clone, Debug)]
-struct Nurbs {
-    deg: usize,
-    knots: Vec<f64>,
-    ctrl: Vec<V3>,
-    w: Vec<f64>,
-}
-
-impl Nurbs {
-    fn domain(&self) -> (f64, f64) {
-        (self.knots[self.deg], self.knots[self.knots.len() - 1 - self.deg])
+fn spline_basis(degree: f64, count: usize, explicit: Option<(&P, &P)>) -> Option<KnotVector> {
+    if !degree.is_finite() || degree < 1. || degree.fract() != 0. || degree >= count as f64 {
+        return None;
     }
-    fn span(&self, t: f64) -> usize {
-        let n = self.ctrl.len();
-        if t >= self.knots[n] {
-            return n - 1;
-        }
-        let mut k = self.deg;
-        while k + 1 < n && self.knots[k + 1] <= t {
-            k += 1;
-        }
-        k
+    let degree = degree as usize;
+    let Some((mults, values)) = explicit else { return KnotVector::bezier(degree, count) };
+    let expected = count.checked_add(degree + 1)?;
+    if mults.list().len() != values.list().len() {
+        return None;
     }
-    /// Homogeneous de Boor; returns (point, weight-sum) as 4D.
-    fn eval4(&self, t: f64, pts: &[(V3, f64)]) -> (V3, f64) {
-        let (a, b) = self.domain();
-        let t = t.clamp(a, b);
-        let k = self.span(t);
-        let p = self.deg;
-        let mut d: Vec<(V3, f64)> = (0..=p)
-            .map(|j| {
-                let (c, w) = pts[j + k - p];
-                (c * w, w)
-            })
-            .collect();
-        for r in 1..=p {
-            for j in (r..=p).rev() {
-                let i = j + k - p;
-                let den = self.knots[i + p - r + 1] - self.knots[i];
-                let al = if den.abs() < 1e-14 { 0.0 } else { (t - self.knots[i]) / den };
-                d[j] = (d[j - 1].0 * (1.0 - al) + d[j].0 * al, d[j - 1].1 * (1.0 - al) + d[j].1 * al);
-            }
+    let mut knots = Vec::new();
+    for (mult, value) in mults.list().iter().zip(values.list()) {
+        let n = mult.num()?;
+        if !n.is_finite() || n < 1. || n.fract() != 0. || n > (degree + 1).min(expected - knots.len()) as f64 {
+            return None;
         }
-        d[p]
+        knots.extend(std::iter::repeat_n(value.num()?, n as usize));
     }
-    fn eval(&self, t: f64) -> V3 {
-        let pts: Vec<(V3, f64)> = self.ctrl.iter().zip(&self.w).map(|(c, w)| (*c, *w)).collect();
-        let (c, w) = self.eval4(t, &pts);
-        if w.abs() < 1e-14 {
-            c
-        } else {
-            c / w
-        }
-    }
-}
-
-fn expand_knots(mults: &[P], knots: &[P]) -> Vec<f64> {
-    let mut out = vec![];
-    for (m, k) in mults.iter().zip(knots) {
-        for _ in 0..m.num().unwrap_or(1.0) as usize {
-            out.push(k.num().unwrap_or(0.0));
-        }
-    }
-    out
+    KnotVector::new(degree, count, knots)
 }
 
 #[derive(Clone, Debug)]
 enum Curve {
     Line { p: V3, d: V3 },
     Circle { ax: Ax, a: f64, b: f64 },
-    Spline(Nurbs),
+    Spline(NurbsCurve),
     Poly(Vec<V3>),
 }
 
@@ -435,7 +391,7 @@ enum Surf {
     Cone(Ax, f64, f64),
     Sphere(Ax, f64),
     Torus(Ax, f64, f64),
-    Spline { u: Nurbs, v: Nurbs, ctrl: Vec<Vec<(V3, f64)>> },
+    Spline(NurbsSurface),
     Revol { c: Curve, o: V3, d: V3 },
     Extru { c: Curve, d: V3 },
 }
@@ -463,28 +419,14 @@ impl Surf {
             Surf::Cone(a, r, ang) => a.o + (a.x * u.cos() + a.y * u.sin()) * (r + v * ang.tan()) + a.z * v,
             Surf::Sphere(a, r) => a.o + ((a.x * u.cos() + a.y * u.sin()) * v.cos() + a.z * v.sin()) * *r,
             Surf::Torus(a, big, r) => a.o + (a.x * u.cos() + a.y * u.sin()) * (big + r * v.cos()) + a.z * (r * v.sin()),
-            Surf::Spline { u: nu, v: nv, ctrl } => {
-                let row: Vec<(V3, f64)> = ctrl
-                    .iter()
-                    .map(|r| {
-                        let (c, w) = nv.eval4(v, r);
-                        (if w.abs() < 1e-14 { c } else { c / w }, w)
-                    })
-                    .collect();
-                let (c, w) = nu.eval4(u, &row);
-                if w.abs() < 1e-14 {
-                    c
-                } else {
-                    c / w
-                }
-            }
+            Surf::Spline(surface) => surface.eval(u, v),
             Surf::Revol { c, o, d } => rotate_point(c.eval(v), *o, *d, u),
             Surf::Extru { c, d } => c.eval(u) + *d * v,
         }
     }
     fn domain(&self) -> ((f64, f64), (f64, f64)) {
         match self {
-            Surf::Spline { u, v, .. } => (u.domain(), v.domain()),
+            Surf::Spline(surface) => surface.domain(),
             Surf::Revol { c, .. } => ((0.0, TAU), c.domain()),
             Surf::Extru { c, .. } => (c.domain(), (-1e9, 1e9)),
             _ => ((-1e9, 1e9), (-1e9, 1e9)),
@@ -598,7 +540,7 @@ impl Surf {
                     Some(-r / t)
                 }
             }
-            Surf::Spline { .. } | Surf::Revol { .. } => {
+            Surf::Spline(_) | Surf::Revol { .. } => {
                 let (_, (v0, v1)) = self.domain();
                 Some(if north { v1 } else { v0 })
             }
@@ -622,6 +564,33 @@ pub struct ImportResult {
     pub solids: usize,
     pub skipped: usize,
     pub unit: String,
+}
+
+#[cfg(test)]
+mod spline_tests {
+    use super::*;
+
+    #[test]
+    fn bezier_entities_share_the_weighted_kernel() {
+        let entities = parse("DATA;
+            #1=CARTESIAN_POINT('',(1.,0.,0.));
+            #2=CARTESIAN_POINT('',(1.,1.,0.));
+            #3=CARTESIAN_POINT('',(0.,1.,0.));
+            #4=CARTESIAN_POINT('',(1.,0.,2.));
+            #5=CARTESIAN_POINT('',(1.,1.,2.));
+            #6=CARTESIAN_POINT('',(0.,1.,2.));
+            #10=BEZIER_CURVE('',2,(#1,#2,#3),.UNSPECIFIED.,.F.,.F.);
+            #11=BEZIER_SURFACE('',2,1,((#1,#4),(#2,#5),(#3,#6)),.UNSPECIFIED.,.F.,.F.,.F.);
+            #12=(BEZIER_CURVE() B_SPLINE_CURVE(2,(#1,#2,#3),.UNSPECIFIED.,.F.,.F.) RATIONAL_B_SPLINE_CURVE((1.,0.7071067811865476,1.)));
+            #13=(B_SPLINE_SURFACE(2,1,((#1,#4),(#2,#5),(#3,#6)),.UNSPECIFIED.,.F.,.F.,.F.) B_SPLINE_SURFACE_WITH_KNOTS((3,3),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.) RATIONAL_B_SPLINE_SURFACE(((1.,1.),(0.7071067811865476,0.7071067811865476),(1.,1.))));
+            ENDSEC;").unwrap();
+        let reader = Reader { e: &entities, scale: 1., edges: HashMap::new(), tol: 0.01, ang_step: 0.1, face_no: 0 };
+        assert_eq!(reader.curve(10).unwrap().eval(0.5), V3::new(0.75, 0.75, 0.));
+        assert_eq!(reader.surface(11).unwrap().eval(0.5, 0.25), V3::new(0.75, 0.75, 0.5));
+        let quarter_circle_mid = V3::new(1., 1., 0.).normalize();
+        assert!(reader.curve(12).unwrap().eval(0.5).distance(quarter_circle_mid) < 1e-12);
+        assert!(reader.surface(13).unwrap().eval(0.5, 0.25).distance(quarter_circle_mid + V3::Z * 0.5) < 1e-12);
+    }
 }
 
 struct Reader<'a> {
@@ -655,15 +624,24 @@ impl<'a> Reader<'a> {
         let x = safe_norm(r - z * r.dot(z), if z.x.abs() < 0.9 { V3::X } else { V3::Y });
         Some(Ax { o, x, y: z.cross(x), z })
     }
-    fn nurbs(&self, deg: f64, ctrl: &P, mults: &P, knots: &P, w: Option<&P>) -> Option<Nurbs> {
-        let ctrl: Vec<V3> = ctrl.list().iter().filter_map(|p| p.rf().and_then(|r| self.point(r))).collect();
-        let knots = expand_knots(mults.list(), knots.list());
-        let w: Vec<f64> = w.map(|w| w.list().iter().filter_map(P::num).collect()).unwrap_or_else(|| vec![1.0; ctrl.len()]);
-        let deg = deg as usize;
-        if ctrl.len() <= deg || knots.len() != ctrl.len() + deg + 1 || w.len() != ctrl.len() {
+    fn controls(&self, points: &P, weights: Option<&P>) -> Option<Vec<(V3, f64)>> {
+        if weights.is_some_and(|w| w.list().len() != points.list().len()) {
             return None;
         }
-        Some(Nurbs { deg, knots, ctrl, w })
+        points
+            .list()
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                Some((
+                    self.point(p.rf()?)?,
+                    match weights {
+                        Some(w) => w.list()[i].num()?,
+                        None => 1.0,
+                    },
+                ))
+            })
+            .collect()
     }
     fn curve(&self, id: u64) -> Option<Curve> {
         let e = self.get(id)?;
@@ -680,13 +658,17 @@ impl<'a> Reader<'a> {
         if let Some(a) = e.part("ELLIPSE") {
             return Some(Curve::Circle { ax: self.axis2(a.get(1)?.rf()?)?, a: a.get(2)?.num()? * self.scale, b: a.get(3)?.num()? * self.scale });
         }
-        if let Some(a) = e.part("B_SPLINE_CURVE_WITH_KNOTS") {
-            if e.parts.len() == 1 {
-                return Some(Curve::Spline(self.nurbs(a.get(1)?.num()?, a.get(2)?, a.get(6)?, a.get(7)?, None)?));
-            }
-            let b = e.part("B_SPLINE_CURVE")?;
-            let w = e.part("RATIONAL_B_SPLINE_CURVE").and_then(|r| r.first());
-            return Some(Curve::Spline(self.nurbs(b.first()?.num()?, b.get(1)?, a.first()?, a.get(1)?, w)?));
+        let explicit = e.part("B_SPLINE_CURVE_WITH_KNOTS");
+        if let Some(a) = explicit.or_else(|| e.part("BEZIER_CURVE")) {
+            let (base, offset) = if e.parts.len() == 1 { (a, 1) } else { (e.part("B_SPLINE_CURVE")?, 0) };
+            let controls = self.controls(base.get(offset + 1)?, e.part("RATIONAL_B_SPLINE_CURVE").and_then(|r| r.first()))?;
+            let k = if offset == 1 { 6 } else { 0 };
+            let knots = match explicit {
+                Some(kv) => Some((kv.get(k)?, kv.get(k + 1)?)),
+                None => None,
+            };
+            let basis = spline_basis(base.get(offset)?.num()?, controls.len(), knots)?;
+            return Some(Curve::Spline(NurbsCurve::new(basis, controls)?));
         }
         if let Some(a) = e.part("SURFACE_CURVE").or_else(|| e.part("SEAM_CURVE")).or_else(|| e.part("INTERSECTION_CURVE")) {
             return self.curve(a.get(1)?.rf()?);
@@ -716,32 +698,26 @@ impl<'a> Reader<'a> {
         if let Some(a) = e.part("TOROIDAL_SURFACE") {
             return Some(Surf::Torus(self.axis2(a.get(1)?.rf()?)?, a.get(2)?.num()? * self.scale, a.get(3)?.num()? * self.scale));
         }
-        if let Some(a) = e.part("B_SPLINE_SURFACE_WITH_KNOTS") {
-            let (du, dv, grid, um, vm, uk, vk, w) = if e.parts.len() == 1 {
-                (a.get(1)?.num()?, a.get(2)?.num()?, a.get(3)?, a.get(8)?, a.get(9)?, a.get(10)?, a.get(11)?, None)
-            } else {
-                let b = e.part("B_SPLINE_SURFACE")?;
-                (b.first()?.num()?, b.get(1)?.num()?, b.get(2)?, a.first()?, a.get(1)?, a.get(2)?, a.get(3)?, e.part("RATIONAL_B_SPLINE_SURFACE").and_then(|r| r.first()))
-            };
-            let rows: Vec<Vec<V3>> = grid.list().iter().map(|r| r.list().iter().filter_map(|p| p.rf().and_then(|i| self.point(i))).collect()).collect();
-            let ws: Vec<Vec<f64>> = match w {
-                Some(w) => w.list().iter().map(|r| r.list().iter().filter_map(P::num).collect()).collect(),
-                None => rows.iter().map(|r| vec![1.0; r.len()]).collect(),
-            };
-            let nv = rows.first()?.len();
-            let uk = expand_knots(um.list(), uk.list());
-            let vk = expand_knots(vm.list(), vk.list());
-            let (du, dv) = (du as usize, dv as usize);
-            if uk.len() != rows.len() + du + 1 || vk.len() != nv + dv + 1 || ws.len() != rows.len() {
+        let explicit = e.part("B_SPLINE_SURFACE_WITH_KNOTS");
+        if let Some(a) = explicit.or_else(|| e.part("BEZIER_SURFACE")) {
+            let (base, offset) = if e.parts.len() == 1 { (a, 1) } else { (e.part("B_SPLINE_SURFACE")?, 0) };
+            let grid = base.get(offset + 2)?.list();
+            let weights = e.part("RATIONAL_B_SPLINE_SURFACE").and_then(|r| r.first()).map(P::list);
+            if weights.is_some_and(|w| w.len() != grid.len()) {
                 return None;
             }
-            let ctrl: Vec<Vec<(V3, f64)>> = rows.iter().zip(&ws).map(|(r, w)| r.iter().copied().zip(w.iter().copied()).collect()).collect();
-            if ctrl.iter().any(|r| r.len() != nv) {
-                return None;
-            }
-            let u = Nurbs { deg: du, knots: uk, ctrl: vec![V3::ZERO; rows.len()], w: vec![1.0; rows.len()] };
-            let v = Nurbs { deg: dv, knots: vk, ctrl: vec![V3::ZERO; nv], w: vec![1.0; nv] };
-            return Some(Surf::Spline { u, v, ctrl });
+            let rows: Vec<_> = grid.iter().enumerate().map(|(i, row)| self.controls(row, weights.map(|w| &w[i]))).collect::<Option<_>>()?;
+            let k = if offset == 1 { 8 } else { 0 };
+            let axis = |axis: usize, count| {
+                let knots = match explicit {
+                    Some(a) => Some((a.get(k + axis)?, a.get(k + axis + 2)?)),
+                    None => None,
+                };
+                spline_basis(base.get(offset + axis)?.num()?, count, knots)
+            };
+            let u = axis(0, rows.len())?;
+            let v = axis(1, rows.first()?.len())?;
+            return Some(Surf::Spline(NurbsSurface::new(u, v, rows)?));
         }
         if let Some(a) = e.part("SURFACE_OF_REVOLUTION") {
             let c = self.curve(a.get(1)?.rf()?)?;
@@ -813,7 +789,7 @@ impl<'a> Reader<'a> {
                     }
                     Curve::Spline(nb) => {
                         // spans inside the trimmed range, each sampled by chord deviation
-                        let spans = nb.knots.windows(2).filter(|w| w[1] > w[0] + 1e-12 && w[1] > t1.min(t2) && w[0] < t1.max(t2)).count().max(1);
+                        let spans = nb.knots().windows(2).filter(|w| w[1] > w[0] && w[1] > t1.min(t2) && w[0] < t1.max(t2)).count().max(1);
                         let mut n = (spans * 4).max(8);
                         loop {
                             let mut dev: f64 = 0.0;
@@ -1190,7 +1166,7 @@ fn mesh_face(surf: &Surf, sense: bool, loops: &[(Vec<V3>, bool)], poles: &[V3], 
         Surf::Cone(..) => "cone",
         Surf::Sphere(..) => "sphere",
         Surf::Torus(..) => "torus",
-        Surf::Spline { .. } => "bspline",
+        Surf::Spline(_) => "bspline",
         Surf::Revol { .. } => "revol",
         Surf::Extru { .. } => "extru",
     };

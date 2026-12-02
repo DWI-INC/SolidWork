@@ -90,6 +90,30 @@ END-ISO-10303-21;
 ";
 
 #[test]
+fn imports_a_trimmed_bezier_surface() {
+    let model = "ISO-10303-21;
+DATA;
+#1=CARTESIAN_POINT('',(0.,0.,0.));
+#2=CARTESIAN_POINT('',(0.,10.,0.));
+#3=CARTESIAN_POINT('',(10.,0.,1.));
+#4=CARTESIAN_POINT('',(10.,10.,1.));
+#5=BEZIER_SURFACE('',1,1,((#1,#2),(#3,#4)),.UNSPECIFIED.,.F.,.F.,.F.);
+#6=POLY_LOOP('',(#1,#3,#4,#2));
+#7=FACE_OUTER_BOUND('',#6,.T.);
+#8=ADVANCED_FACE('',(#7),#5,.T.);
+#9=OPEN_SHELL('',(#8));
+#10=SHELL_BASED_SURFACE_MODEL('Patch',(#9));
+ENDSEC;
+END-ISO-10303-21;";
+    let result = import(model).unwrap();
+    assert_eq!(result.skipped, 0);
+    assert_eq!(result.faces.len(), 1);
+    let patch = &result.faces[0];
+    assert!(!patch.tris.is_empty());
+    assert!(patch.verts.iter().all(|(p, _)| (p.z - 0.1 * p.x).abs() < 1e-8));
+}
+
+#[test]
 fn analytic_cylinder_with_seam_is_watertight() {
     let r = import(CYLINDER).unwrap();
     assert_eq!(r.name, "ZYLINDER");

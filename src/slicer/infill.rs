@@ -329,7 +329,9 @@ pub fn sparse(pattern: InfillPattern, region: &Shapes, ls: f64, density: f64, an
             let Some((lo, hi)) = poly::bbox(region) else { return vec![] };
             let p = GYROID_LA * ls / d;
             let raw = gyroid_raw(lo, hi, p, z);
-            let raw: Vec<Vec<Pt>> = raw.into_iter().map(|l| poly::simplify_polyline(&l, 0.01)).collect();
+            // 0.04 mm off the curve is a tenth of a line width: invisible in the print, but a
+            // third of the segments (G-code size, slicing time, preview memory)
+            let raw: Vec<Vec<Pt>> = raw.into_iter().map(|l| poly::simplify_polyline(&l, 0.04)).collect();
             open(poly::clip_lines(&raw, region))
         }
         InfillPattern::Concentric => concentric(region, ls / d),

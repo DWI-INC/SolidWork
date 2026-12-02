@@ -529,17 +529,18 @@ impl App {
                 ui.add_space(6.0);
                 let busy = self.busy();
                 let home = self.creo.home;
-                if icon_button(ui, Icon::New, "Neu (⌘N)", true, false, 18.0).clicked() {
+                let qa = |app: &App, id: &str| app.creo.hm.qa_shown(id);
+                if qa(self, "new") && icon_button(ui, Icon::New, "Neu (⌘N)", true, false, 18.0).clicked() {
                     self.confirm_new();
                 }
-                if icon_button(ui, Icon::Save, "Speichern (⌘S)", !home, false, 18.0).clicked() {
+                if qa(self, "save") && icon_button(ui, Icon::Save, "Speichern (⌘S)", !home, false, 18.0).clicked() {
+                    self.trail("save");
                     self.save(false);
                 }
-                if icon_button(ui, Icon::Export, "Kopie speichern / Exportieren (STL, OBJ, STEP, 3MF ...) ⇧⌘E", !home && !self.drawing_active(), false, 18.0).clicked() {
+                if qa(self, "export") && icon_button(ui, Icon::Export, "Kopie speichern / Exportieren (STL, OBJ, STEP, 3MF ...) ⇧⌘E", !home && !self.drawing_active(), false, 18.0).clicked() {
                     self.export_dialog(None);
                 }
-                let r = icon_button(ui, Icon::Open, "Öffnen (⌘O)", true, false, 18.0);
-                if r.clicked() {
+                if qa(self, "open") && icon_button(ui, Icon::Open, "Öffnen (⌘O)", true, false, 18.0).clicked() {
                     self.open();
                 }
                 let drw = self.drw.as_ref().filter(|d| d.active).map(|d| (!d.undo.is_empty(), !d.redo.is_empty()));
@@ -553,7 +554,7 @@ impl App {
                         (None, None, _) => (!self.undo.is_empty() && !busy, !self.redo.is_empty() && !busy),
                     }
                 };
-                if icon_button(ui, Icon::Undo, "Rückgängig (⌘Z)", cu, false, 18.0).clicked() {
+                if qa(self, "undo") && icon_button(ui, Icon::Undo, "Rückgängig (⌘Z)", cu, false, 18.0).clicked() {
                     if drw.is_some() {
                         self.drw_undo(false)
                     } else if let Some(s) = &mut self.sketch {
@@ -562,7 +563,7 @@ impl App {
                         self.do_undo()
                     }
                 }
-                if icon_button(ui, Icon::Redo, "Wiederholen (⇧⌘Z)", cr, false, 18.0).clicked() {
+                if qa(self, "redo") && icon_button(ui, Icon::Redo, "Wiederholen (⇧⌘Z)", cr, false, 18.0).clicked() {
                     if drw.is_some() {
                         self.drw_undo(true)
                     } else if let Some(s) = &mut self.sketch {
@@ -571,7 +572,8 @@ impl App {
                         self.do_redo()
                     }
                 }
-                if icon_button(ui, Icon::Regenerate, "Regenerieren (⌘G)", !home, false, 18.0).clicked() {
+                if qa(self, "regen") && icon_button(ui, Icon::Regenerate, "Regenerieren (⌘G)", !home, false, 18.0).clicked() {
+                    self.trail("regenerate");
                     if drw.is_some() {
                         if let Some(d) = &mut self.drw {
                             d.cache.clear();
@@ -580,12 +582,20 @@ impl App {
                         self.regenerate(true);
                     }
                 }
-                icon_button(ui, Icon::Windows, "Fenster", false, false, 18.0);
-                if icon_button(ui, Icon::Close, "Schließen", !home, false, 18.0).clicked() {
+                if qa(self, "windows") {
+                    let w = icon_button(ui, Icon::Windows, "Fenster: Startseite und Modelle in der Sitzung", true, false, 18.0);
+                    self.windows_menu(ui, &w);
+                }
+                if qa(self, "close") && icon_button(ui, Icon::Close, "Schließen", !home, false, 18.0).clicked() {
                     self.close_model();
                 }
-                let (cr_, _) = ui.allocate_exact_size(vec2(16.0, 22.0), Sense::hover());
+                let (cr_, more) = ui.allocate_exact_size(vec2(16.0, 22.0), Sense::click());
+                if more.hovered() {
+                    ui.painter().rect_filled(cr_, 2.0, HOVER_BG);
+                }
                 tri(ui.painter(), cr_.center(), TEXT);
+                let more = more.on_hover_text("Schnellzugriff anpassen");
+                self.qa_menu(ui, &more);
             });
         });
     }
@@ -630,6 +640,8 @@ impl App {
             return;
         }
         if self.confirm_discard() {
+            self.trail("close");
+            self.remember_in_session();
             self.go_home();
         }
     }
@@ -719,7 +731,7 @@ impl App {
                 }
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("file_anchor"), pos2(r.left(), full.bottom())));
                 let tabs = self.tab_list();
-                // the slicer (Werkzeuge ▸ Manufacture) has its own ribbon but no tab of its own
+                // the slicer (Werkzeuge ▸ Fertigung) has its own ribbon but no tab of its own
                 if !tabs.iter().any(|(t, _)| *t == self.tab) && self.tab != Tab::Context && !(self.tab == Tab::Print && self.print.open) && !(self.tab == Tab::Cnc && self.cnc.open) && !(self.tab == Tab::Pcb && self.pcb.open) {
                     self.tab = tabs[0].0;
                 }
@@ -774,14 +786,26 @@ impl App {
                     {
                         self.windows.controls = true;
                     }
-                    chrome(ui, "Anpassen", &|p, c| tri(p, c, white));
-                    if chrome(ui, "Suchen", &|p, c| {
+                    if chrome(ui, "Einstellungen (⌘,)", &|p, c| super::settings::paint_gear(p, c, white)).clicked() {
+                        if self.creo.hm.settings.is_some() {
+                            self.creo.hm.settings = None;
+                        } else {
+                            self.open_settings(None);
+                        }
+                    }
+                    let cust = chrome(ui, "Anpassen", &|p, c| tri(p, c, white));
+                    self.customize_menu(ui, &cust);
+                    if chrome(ui, if self.creo.home { "Modelle auf diesem Mac suchen" } else { "Suchen" }, &|p, c| {
                         p.circle_stroke(c + vec2(-2.0, -2.0), 5.0, Stroke::new(2.0_f32, white));
                         p.line_segment([c + vec2(1.8, 1.8), c + vec2(6.5, 6.5)], Stroke::new(2.4_f32, white));
                     })
                     .clicked()
                     {
-                        self.creo.search = Some(String::new());
+                        if self.creo.home {
+                            self.home_search();
+                        } else {
+                            self.creo.search = Some(String::new());
+                        }
                     }
                     let min = self.creo.ribbon_min;
                     if chrome(ui, if min { "Menüband maximieren" } else { "Menüband minimieren" }, &|p, c| {
@@ -890,6 +914,11 @@ impl App {
                                 close = true;
                                 self.close_model();
                             }
+                            ui.separator();
+                            if Self::file_item(ui, Icon::Options, "Einstellungen …   ⌘,", true, 0.0).clicked() {
+                                close = true;
+                                self.open_settings(None);
+                            }
                             if Self::file_item(ui, Icon::Exit, "Beenden", true, 0.0).clicked() {
                                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                             }
@@ -966,7 +995,7 @@ impl App {
                     Tab::Analysis if asm => self.asm_analysis_ribbon(ui),
                     Tab::Analysis => self.analysis_ribbon(ui),
                     Tab::LiveSim => self.live_sim_ribbon(ui),
-                    // own id scopes: the Manufacture buttons sit where these ribbons have theirs
+                    // own id scopes: the Fertigung buttons sit where these ribbons have theirs
                     Tab::Print => {
                         ui.push_id("rib_print", |ui| self.print_ribbon(ui));
                     }
@@ -1947,7 +1976,6 @@ impl App {
     }
 
     fn tools_ribbon(&mut self, ui: &mut egui::Ui) {
-        self.assembler_group(ui);
         let free = self.editor.is_none() && self.sketch.is_none();
         let part = !self.in_asm();
         // Creo commands of this tab that SolidWork does not have yet
@@ -2178,6 +2206,7 @@ impl App {
                 }
             });
         });
+        // Fertigung sits at the right end of the tab
         self.manufacture_group(ui);
         if let Some(n) = todo {
             self.tools_report(n);

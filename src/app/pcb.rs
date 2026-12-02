@@ -1,4 +1,4 @@
-//! Leiterplatte (Werkzeuge ▸ Manufacture ▸ Leiterplatte): schematic and board editors in the
+//! Leiterplatte (Werkzeuge ▸ Fertigung ▸ Leiterplatte): schematic and board editors in the
 //! style of Creo's application ribbons — symbol library, wires, net labels, power symbols,
 //! annotation and ERC; footprint placement, ratsnest, manual and automatic routing, vias,
 //! copper zones, DRC; Gerber/Excellon, BOM, KiCad files and the board as a SolidWork assembly.

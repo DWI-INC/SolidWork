@@ -142,7 +142,7 @@ impl BenchWindow {
 impl App {
     pub fn assembler_group(&mut self, ui: &mut egui::Ui) {
         group(ui, "Montage", |ui| {
-            if large(ui, Icon::Assemble, "Assembler", !self.busy() && self.drw.is_none() && self.idea.is_none(), false)
+            if large(ui, Icon::FabAssembler, "Assembler", !self.busy() && self.drw.is_none() && self.idea.is_none(), false)
                 .on_hover_text("Baugruppe mit Teilen, Schrauben und bestückten Leiterplatten zusammenbauen")
                 .clicked()
             {

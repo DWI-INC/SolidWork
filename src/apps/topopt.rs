@@ -7,9 +7,10 @@
 use crate::kernel::math::*;
 use crate::kernel::topology::Topology;
 use crate::model::sim::{material, Study, StudyKind};
-use crate::sim::fea::{self, Ctl, Op};
-use crate::sim::mesh::{Mesh, NONE};
-use crate::sim::run::{fmt, struct_input, DispSet, Field, Shared, SimOutput, Surface};
+use crate::sim::run::{fmt, DispSet, Field, Shared, SimOutput, Surface};
+use crate::sim::voxel8::fea::{self, Ctl, Op};
+use crate::sim::voxel8::mesh::{Mesh, NONE};
+use crate::sim::voxel8::struct_input;
 use std::sync::Arc;
 
 #[derive(Clone)]

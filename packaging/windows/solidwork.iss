@@ -64,6 +64,9 @@ Source: "{#SourceDir}\solidwork.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\solidwork-mcp.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion isreadme
 Source: "solidwork.ico"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef AssetsDir
+Source: "{#AssetsDir}\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 
 [Icons]
 Name: "{group}\SolidWork"; Filename: "{app}\solidwork.exe"; IconFilename: "{app}\solidwork.ico"

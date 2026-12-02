@@ -209,6 +209,7 @@ pub fn artillery_m1_pro() -> Printer {
         shape: BedShape::Rect,
         origin_center: false,
         nozzle: 0.4,
+        nozzle_kind: NozzleKind::Brass,
         filament_diameter: 1.75,
         flavor: Flavor::Klipper,
         plate: Plate::TexturedPei,
@@ -233,6 +234,7 @@ pub fn artillery_m1_pro() -> Printer {
         layer_gcode: M1_LAYER.into(),
         pause_gcode: String::new(),
         change_gcode: String::new(),
+        plate_model: "11_Artillery_M1_Gold_Double_Sided".into(),
     }
 }
 
@@ -376,6 +378,8 @@ fn from_row(r: &Row) -> Printer {
         shape: if delta { BedShape::Round } else { BedShape::Rect },
         origin_center: delta,
         nozzle: 0.4,
+        // the X1 series comes with a hardened steel nozzle
+        nozzle_kind: if vendor == "Bambu Lab" && model.starts_with("X1") { NozzleKind::HardenedSteel } else { NozzleKind::Brass },
         filament_diameter: if ultimaker { 2.85 } else { 1.75 },
         flavor,
         plate,
@@ -400,6 +404,21 @@ fn from_row(r: &Row) -> Printer {
         layer_gcode: String::new(),
         pause_gcode: String::new(),
         change_gcode: String::new(),
+        plate_model: default_plate_model(vendor, plate).into(),
+    }
+}
+
+/// The build plate model shown on a printer from the table (assets/Build-Plates/Models).
+fn default_plate_model(vendor: &str, plate: Plate) -> &'static str {
+    match (vendor, plate) {
+        (_, Plate::Glass) => "07_Glass_Build_Plate",
+        ("Bambu Lab", Plate::SmoothPei) => "03_Bambu_Smooth_PEI_Grey",
+        ("Bambu Lab", Plate::CoolPlate) => "05_Bambu_Cool_SuperTack",
+        ("Bambu Lab", Plate::EngineeringPlate) => "02_Bambu_Engineering_Black",
+        ("Bambu Lab", _) => "01_Bambu_Textured_Gold",
+        ("Prusa", Plate::SmoothPei) => "13_Prusa_Smooth_PEI",
+        ("Prusa", _) => "14_Prusa_Textured_Powder",
+        _ => "",
     }
 }
 
@@ -447,10 +466,85 @@ fn fil(name: &str, m: Material, color: [u8; 3], density: f64, cost: f64, t: f64,
         pressure_advance: None,
         aux_fan: if m.enclosure() { 0.0 } else { 50.0 },
         exhaust_fan: if m.enclosure() { 0.0 } else { 60.0 },
+        spool: String::new(),
     }
 }
 
+/// Every Bambu Lab filament there is a spool of in `assets/Filaments/Bambu-lab` (named
+/// "Bambu Lab " + the product line of `catalog.json`): their usual temperatures, density
+/// and volumetric flow. The colour is set from the catalogue when one is chosen.
+pub fn bambu_filaments() -> Vec<Filament> {
+    use Material as M;
+    // line, kind, density, €/kg, nozzle °C, bed °C, max mm³/s
+    let rows: [(&str, Material, f64, f64, f64, f64, f64); 44] = [
+        ("PLA Basic", M::Pla, 1.26, 20.0, 220.0, 55.0, 21.0),
+        ("PLA Matte", M::PlaMatte, 1.32, 22.0, 220.0, 55.0, 22.0),
+        ("PLA Basic Gradient", M::Pla, 1.26, 25.0, 220.0, 55.0, 21.0),
+        ("PLA Tough+", M::PlaPlus, 1.25, 25.0, 220.0, 55.0, 21.0),
+        ("PLA Silk+", M::PlaSilk, 1.32, 27.0, 230.0, 55.0, 12.0),
+        ("PLA Silk Multi-Color", M::PlaSilk, 1.32, 30.0, 230.0, 55.0, 12.0),
+        ("PLA Translucent", M::Pla, 1.25, 25.0, 220.0, 55.0, 18.0),
+        ("PLA Sparkle", M::Pla, 1.32, 28.0, 220.0, 55.0, 15.0),
+        ("PLA Galaxy", M::Pla, 1.32, 28.0, 220.0, 55.0, 15.0),
+        ("PLA Marble", M::Pla, 1.32, 28.0, 220.0, 55.0, 15.0),
+        ("PLA Metal", M::Pla, 1.25, 28.0, 220.0, 55.0, 15.0),
+        ("PLA Wood", M::Pla, 1.21, 30.0, 220.0, 55.0, 15.0),
+        ("PLA Glow", M::Pla, 1.32, 30.0, 220.0, 55.0, 15.0),
+        ("PLA Aero", M::Pla, 1.21, 35.0, 240.0, 55.0, 6.0),
+        ("PLA Pure", M::Pla, 1.26, 22.0, 220.0, 55.0, 21.0),
+        ("PLA Palette", M::Pla, 1.26, 22.0, 220.0, 55.0, 21.0),
+        ("PLA-CF", M::PlaCf, 1.22, 35.0, 220.0, 55.0, 15.0),
+        ("PETG Basic", M::Petg, 1.25, 22.0, 255.0, 70.0, 13.0),
+        ("PETG Matte", M::Petg, 1.25, 25.0, 255.0, 70.0, 13.0),
+        ("PETG Translucent", M::Petg, 1.25, 25.0, 255.0, 70.0, 13.0),
+        ("PETG-CF", M::PetgCf, 1.25, 35.0, 255.0, 70.0, 13.0),
+        ("PET-CF", M::PetgCf, 1.29, 60.0, 280.0, 80.0, 10.0),
+        ("ABS", M::Abs, 1.05, 22.0, 260.0, 90.0, 18.0),
+        ("ABS-GF", M::Abs, 1.08, 30.0, 260.0, 90.0, 15.0),
+        ("ASA", M::Asa, 1.05, 25.0, 260.0, 90.0, 18.0),
+        ("ASA Aero", M::Asa, 0.85, 40.0, 270.0, 90.0, 6.0),
+        ("ASA-CF", M::Asa, 1.10, 45.0, 260.0, 90.0, 12.0),
+        ("PA6-GF", M::Pa, 1.29, 45.0, 290.0, 100.0, 10.0),
+        ("PA6-CF", M::PaCf, 1.25, 60.0, 290.0, 100.0, 10.0),
+        ("PAHT-CF", M::PaCf, 1.25, 60.0, 290.0, 100.0, 10.0),
+        ("PPA-CF", M::PaCf, 1.23, 90.0, 310.0, 110.0, 8.0),
+        ("PPS-CF", M::PaCf, 1.33, 110.0, 320.0, 110.0, 6.0),
+        ("PC", M::Pc, 1.20, 35.0, 270.0, 110.0, 16.0),
+        ("PC FR", M::Pc, 1.20, 45.0, 270.0, 110.0, 16.0),
+        ("TPU 95A HF", M::Tpu, 1.22, 35.0, 230.0, 35.0, 12.0),
+        ("TPU 90A", M::Tpu, 1.22, 38.0, 230.0, 35.0, 6.0),
+        ("TPU 85A", M::Tpu, 1.20, 40.0, 230.0, 35.0, 4.0),
+        ("TPU 75A (2.85mm)", M::Tpu, 1.18, 45.0, 230.0, 35.0, 3.0),
+        ("TPU for AMS", M::Tpu, 1.24, 38.0, 230.0, 35.0, 12.0),
+        ("Support for PLA/PETG", M::Pla, 1.30, 40.0, 220.0, 55.0, 15.0),
+        ("Support for PLA (New Version)", M::Pla, 1.30, 40.0, 220.0, 55.0, 15.0),
+        ("Support for ABS", M::Abs, 1.05, 40.0, 250.0, 90.0, 15.0),
+        ("Support for PA/PET", M::Pa, 1.20, 60.0, 280.0, 80.0, 10.0),
+        ("PVA", M::Pva, 1.23, 70.0, 220.0, 55.0, 8.0),
+    ];
+    rows.iter()
+        .map(|&(line, m, density, cost, t, bed, mvs)| {
+            let (fan, always, over, slow) = match m {
+                M::Abs | M::Asa | M::Pa | M::PaCf | M::Pc => ((0.1, 0.3), false, 0.8, 12.0),
+                M::Petg | M::PetgCf => ((0.3, 0.5), true, 0.9, 8.0),
+                _ => ((1.0, 1.0), true, 1.0, 8.0),
+            };
+            let mut f = fil(&format!("Bambu Lab {}", line), m, [128, 128, 128], density, cost, t, t, bed, bed, mvs, fan, always, over, slow);
+            if line.contains("2.85") {
+                f.diameter = 2.85;
+            }
+            f
+        })
+        .collect()
+}
+
 pub fn filament_presets() -> Vec<Filament> {
+    let mut v = generic_filaments();
+    v.extend(bambu_filaments());
+    v
+}
+
+fn generic_filaments() -> Vec<Filament> {
     let mut pla = fil("Artillery PLA Basic", Material::Pla, [236, 236, 236], 1.24, 20.0, 220.0, 220.0, 55.0, 55.0, 21.0, (1.0, 1.0), true, 1.0, 6.0);
     pla.fan_cooling_layer_time = 100.0;
     pla.pressure_advance = Some(0.032);

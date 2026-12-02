@@ -525,14 +525,7 @@ impl App {
             ui.add(egui::Label::new(RichText::new(shown).size(11.5)).truncate());
         });
         ui.separator();
-        let mut entries: Vec<(String, bool, std::path::PathBuf)> = std::fs::read_dir(&self.browser_dir)
-            .map(|rd| {
-                rd.filter_map(|e| e.ok())
-                    .map(|e| {
-                        let p = e.path();
-                        (e.file_name().to_string_lossy().to_string(), p.is_dir(), p)
-                    })
-                    .filter(|(n, d, _)| {
+        let mut entries: Vec<(String, bool, std::path::PathBuf)> = super::fscache::entries(&self.browser_dir).iter().filter(|(n, d, _)| {
                         !n.starts_with('.')
                             && (*d
                                 || n.ends_with(".pfprt")
@@ -541,10 +534,7 @@ impl App {
                                 || super::creo::is_neutral_file(n)
                                 || super::creo::is_creo_file(n)
                                 || n.ends_with(".pdf"))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+                    }).cloned().collect();
         entries.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;

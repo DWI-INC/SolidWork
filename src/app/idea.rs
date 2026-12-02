@@ -341,7 +341,11 @@ impl App {
             ribbon::paint_brand(ui, rect.left_center() + vec2(78.0, 0.0), &mut self.brand_icon);
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, format!("{} – Idee", idea.data.name), egui::FontId::proportional(14.0), Color32::BLACK);
         });
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{}{} – Idee – SolidWork", idea.data.name, if idea.dirty() { " *" } else { "" })));
+        let title = format!("{}{} – Idee – SolidWork", idea.data.name, if idea.dirty() { " *" } else { "" });
+        if self.window_title != title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.window_title = title;
+        }
         if self.new_dialog.is_none() && !ctx.wants_keyboard_input() {
             ctx.input(|input| {
                 if input.key_pressed(egui::Key::Escape) {

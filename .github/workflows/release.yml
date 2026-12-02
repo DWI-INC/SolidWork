@@ -185,6 +185,9 @@ jobs:
         id: test
         continue-on-error: true
         run: cargo test --release --locked --target x86_64-pc-windows-msvc
+      - name: Runtime assets (printer, nozzle and spool models)
+        shell: bash
+        run: ./scripts/runtime-assets.sh win-assets
       - name: Package
         shell: pwsh
         run: |
@@ -192,11 +195,12 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           foreach ($pair in @(@('i686-pc-windows-msvc', 'x86'), @('x86_64-pc-windows-msvc', 'x64'), @('aarch64-pc-windows-msvc', 'arm64'))) {
             $target = $pair[0]; $name = $pair[1]
-            # the app as one file, and a zip that also holds the MCP server
+            # the app as one file, and a zip that also holds the MCP server and the 3D-Druck models
             Copy-Item "target/$target/release/solidwork.exe" "dist/SolidWork-$version-windows-$name.exe"
             $dir = "solidwork-$version-windows-$name"
             New-Item -ItemType Directory -Force $dir | Out-Null
             Copy-Item "target/$target/release/solidwork.exe", "target/$target/release/solidwork-mcp.exe", "README.md" $dir
+            Copy-Item -Recurse win-assets "$dir/assets"
             Compress-Archive -Path $dir -DestinationPath "dist/$dir.zip" -Force
           }
           Get-ChildItem dist
@@ -207,7 +211,7 @@ jobs:
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           foreach ($pair in @(@('i686-pc-windows-msvc', 'x86'), @('x86_64-pc-windows-msvc', 'x64'), @('aarch64-pc-windows-msvc', 'arm64'))) {
-            & $iscc /Q "/DVersion=$version" "/DArch=$($pair[1])" "/DSourceDir=$PWD\target\$($pair[0])\release" "/DOutputDir=$PWD\dist" packaging\windows\solidwork.iss
+            & $iscc /Q "/DVersion=$version" "/DArch=$($pair[1])" "/DSourceDir=$PWD\target\$($pair[0])\release" "/DOutputDir=$PWD\dist" "/DAssetsDir=$PWD\win-assets" packaging\windows\solidwork.iss
             if ($LASTEXITCODE -ne 0) { throw "installer for $($pair[1]) failed" }
           }
           Get-ChildItem dist\*-setup.exe

@@ -326,6 +326,9 @@ pub fn parse_iges(text: &str) -> Result<Vec<Curve2>, String> {
             }
             126 => {
                 let (k, deg) = (g(0) as usize, g(1) as usize);
+                if deg == 0 || deg > k || k >= p.len() {
+                    return;
+                }
                 let nk = k + deg + 2;
                 let knots: Vec<f64> = (0..nk).map(|i| g(6 + i)).collect();
                 let wbase = 6 + nk;
@@ -338,12 +341,16 @@ pub fn parse_iges(text: &str) -> Result<Vec<Curve2>, String> {
                         out.push(Curve2::Line(tr(wn[0].0, wn[0].1, wn[0].2), tr(wn[1].0, wn[1].1, wn[1].2)));
                     }
                 } else {
+                    use crate::kernel::spline::{KnotVector, NurbsCurve};
+                    let Some(basis) = KnotVector::new(deg, ctl.len(), knots) else { return };
+                    let controls = ctl.into_iter().zip(w).map(|((x, y, z), w)| (V3::new(x, y, z), w)).collect();
+                    let Some(curve) = NurbsCurve::new(basis, controls) else { return };
                     let samples = 12 * (k + 1).max(2);
                     let pts = (0..=samples)
                         .map(|i| {
                             let t = v0 + (v1 - v0) * i as f64 / samples as f64;
-                            let (x, y, z) = nurbs_point(&knots, &w, &ctl, deg, t);
-                            tr(x, y, z)
+                            let point = curve.eval(t);
+                            tr(point.x, point.y, point.z)
                         })
                         .collect();
                     out.push(Curve2::Spline(pts));
@@ -406,34 +413,6 @@ fn split_params(t: &str, pd: char, rd: char) -> Vec<String> {
 }
 
 /// Point of a rational B-spline (de Boor on homogeneous coordinates).
-fn nurbs_point(knots: &[f64], w: &[f64], ctl: &[(f64, f64, f64)], p: usize, t: f64) -> (f64, f64, f64) {
-    let n = ctl.len() - 1;
-    let mut k = p;
-    while k < n && t >= knots[k + 1] {
-        k += 1;
-    }
-    let mut d: Vec<[f64; 4]> = (0..=p)
-        .map(|j| {
-            let i = j + k - p;
-            let wi = w.get(i).copied().unwrap_or(1.0);
-            [ctl[i].0 * wi, ctl[i].1 * wi, ctl[i].2 * wi, wi]
-        })
-        .collect();
-    for r in 1..=p {
-        for j in (r..=p).rev() {
-            let i = j + k - p;
-            let den = knots[i + p + 1 - r] - knots[i];
-            let a = if den.abs() < 1e-15 { 0.0 } else { (t - knots[i]) / den };
-            for c in 0..4 {
-                d[j][c] = (1.0 - a) * d[j - 1][c] + a * d[j][c];
-            }
-        }
-    }
-    let h = d[p];
-    let wq = if h[3].abs() < 1e-15 { 1.0 } else { h[3] };
-    (h[0] / wq, h[1] / wq, h[2] / wq)
-}
-
 // ---------------------------------------------------------------- Adobe Illustrator
 
 /// Adobe Illustrator: PDF-based files (content streams, Flate-compressed or plain) and older

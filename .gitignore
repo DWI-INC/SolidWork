@@ -3,3 +3,8 @@
 SolidWork.app/
 /SolidWork.dmg
 /dist
+
+# source models of the assets: the app uses the .swm exports (tools/export_print_assets.sh)
+assets/**/*.blend
+assets/**/*.glb
+assets/Filaments/Bambu-lab/

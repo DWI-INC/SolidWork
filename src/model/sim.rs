@@ -10,16 +10,18 @@ pub enum StudyKind {
     Thermal,
     Modal,
     Fluid,
+    RealWorld,
 }
 
 impl StudyKind {
-    pub const ALL: [StudyKind; 4] = [StudyKind::Structural, StudyKind::Thermal, StudyKind::Modal, StudyKind::Fluid];
+    pub const ALL: [StudyKind; 5] = [StudyKind::Structural, StudyKind::Thermal, StudyKind::Modal, StudyKind::Fluid, StudyKind::RealWorld];
     pub fn title(self) -> &'static str {
         match self {
             StudyKind::Structural => "Struktur-Simulationsstudie",
             StudyKind::Thermal => "Thermische Simulationsstudie",
             StudyKind::Modal => "Modal-Simulationsstudie",
             StudyKind::Fluid => "Fluidsimulationsstudie",
+            StudyKind::RealWorld => "Real World",
         }
     }
     pub fn text(self) -> &'static str {
@@ -28,6 +30,7 @@ impl StudyKind {
             StudyKind::Thermal => "Wärmeleitfähigkeit des Volumenmodells auswerten",
             StudyKind::Modal => "Dynamische Reaktion eines Volumenmodells auswerten",
             StudyKind::Fluid => "Leistung eines internen oder externen Fluidströmungssystems auswerten",
+            StudyKind::RealWorld => "Standort, Wetter, Wärme und mechanische Belastung gemeinsam auswerten",
         }
     }
     pub fn short(self) -> &'static str {
@@ -36,6 +39,7 @@ impl StudyKind {
             StudyKind::Thermal => "Thermisch",
             StudyKind::Modal => "Modal",
             StudyKind::Fluid => "Fluid",
+            StudyKind::RealWorld => "Real World",
         }
     }
 }
@@ -106,6 +110,7 @@ impl ItemKind {
             StudyKind::Modal => matches!(self, ItemKind::Fixed | ItemKind::Frictionless | ItemKind::Symmetry),
             StudyKind::Thermal => self.is_thermal(),
             StudyKind::Fluid => self.is_fluid(),
+            StudyKind::RealWorld => !self.is_fluid() && self != ItemKind::Gravity,
         }
     }
 }
@@ -217,6 +222,64 @@ pub fn fluid(name: &str) -> Fluid {
     FLUIDS.iter().copied().find(|m| m.name == name).unwrap_or(FLUIDS[0])
 }
 
+/// Fixed site and weather for one steady exposure. Axes: east +X, up +Y, north -Z.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Environment {
+    pub latitude_deg: f64,
+    pub longitude_deg: f64,
+    pub elevation_m: f64,
+    pub pressure_hpa: f64,
+    /// Convert a sea-level weather observation to site pressure using the standard troposphere.
+    pub sea_level_pressure: bool,
+    /// Ambient absolute pressure in the stress-free reference state of the part.
+    pub reference_pressure_hpa: f64,
+    pub air_c: f64,
+    pub humidity_pct: f64,
+    /// Air velocity towards +X, +Y, +Z (m/s).
+    pub wind_m_s: [f64; 3],
+    pub still_air_h: f64,
+    pub radiant_c: Option<f64>,
+    pub emissivity: f64,
+    pub solar_w_m2: f64,
+    pub absorptivity: f64,
+    pub day_of_year: u16,
+    pub utc_hour: f64,
+    pub rain_mm_h: f64,
+    pub rain_c: f64,
+    pub drop_speed_m_s: f64,
+}
+impl Environment {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+impl Default for Environment {
+    fn default() -> Self {
+        Self {
+            latitude_deg: 45.0,
+            longitude_deg: 0.0,
+            elevation_m: 0.0,
+            pressure_hpa: 1013.25,
+            sea_level_pressure: true,
+            reference_pressure_hpa: 1013.25,
+            air_c: 20.0,
+            humidity_pct: 50.0,
+            wind_m_s: [0.0; 3],
+            still_air_h: 5.0,
+            radiant_c: None,
+            emissivity: 0.8,
+            solar_w_m2: 0.0,
+            absorptivity: 0.6,
+            day_of_year: 172,
+            utc_hour: 12.0,
+            rain_mm_h: 0.0,
+            rain_c: 15.0,
+            drop_speed_m_s: 7.0,
+        }
+    }
+}
+
 fn default_modes() -> usize {
     4
 }
@@ -230,6 +293,8 @@ pub struct Study {
     pub name: String,
     pub kind: StudyKind,
     pub material: String,
+    #[serde(default, skip_serializing_if = "Environment::is_default")]
+    pub environment: Environment,
     pub items: Vec<SimItem>,
     /// Studie ▸ Thermische Objekte einschließen: thermal conditions load a structural study
     #[serde(default)]
@@ -247,7 +312,19 @@ pub struct Study {
 
 impl Study {
     pub fn new(id: u64, name: String, kind: StudyKind) -> Study {
-        Study { id, name, kind, material: MATERIALS[0].name.into(), items: vec![], include_thermal: false, fluid: FLUIDS[0].name.into(), modes: 4, ref_temp: 20.0, next_item: 1 }
+        Study {
+            id,
+            name,
+            kind,
+            environment: Environment::default(),
+            material: MATERIALS[0].name.into(),
+            items: vec![],
+            include_thermal: false,
+            fluid: FLUIDS[0].name.into(),
+            modes: 4,
+            ref_temp: 20.0,
+            next_item: 1,
+        }
     }
     pub fn item_name(&self, kind: ItemKind) -> String {
         let n = self.items.iter().filter(|i| i.kind == kind).count() + 1;

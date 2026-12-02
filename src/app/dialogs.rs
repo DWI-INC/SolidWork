@@ -6,6 +6,7 @@ use eframe::egui::{self, Color32, RichText};
 
 impl App {
     pub fn dialogs(&mut self, ctx: &egui::Context) {
+        self.delete_dialog(ctx);
         // Creo-style dialogs (grey title bar, fixed width), named as on the ribbon
         use super::dlgkit::{cwin, pad};
         if self.windows.mass {
@@ -19,29 +20,8 @@ impl App {
             self.selection.clear();
         }
 
-        let controls = |ui: &mut egui::Ui| {
-            egui::Grid::new("ctl").striped(true).show(ui, |ui| {
-                for (a, b) in [
-                    ("Drehen", "Mittlere Taste ziehen · Rechte Taste ziehen · ⌥ + ziehen · ⌥ + Zwei-Finger-Scrollen"),
-                    ("Verschieben", "⇧ + mittlere/rechte Taste ziehen · ⇧ + Zwei-Finger-Scrollen"),
-                    ("Zoomen", "Mausrad · Zusammenziehen · ⌃ + mittlere Taste ziehen"),
-                    ("Auswählen / hinzufügen", "Klicken / ⇧-Klick oder ⌘-Klick"),
-                    ("Definition editieren", "Fläche oder Baumelement doppelklicken"),
-                    ("Kontextmenü", "Rechtsklick"),
-                    ("Rückgängig / Wiederholen", "⌘Z / ⇧⌘Z"),
-                    ("Regenerieren", "⌘G"),
-                    ("Standardausrichtung / Einpassen", "⌘D / ⌘F"),
-                    ("KE abschließen / abbrechen", "Enter / Esc"),
-                    ("Skizzierer", "Esc beendet eine Kette, dann zurück zu Auswählen; Entf löscht die Auswahl; Bemaßung doppelklicken zum Ändern"),
-                ] {
-                    ui.label(RichText::new(a).strong());
-                    ui.label(b);
-                    ui.end_row();
-                }
-            });
-        };
         if self.windows.controls {
-            self.windows.controls = cwin(ctx, "controls_dlg", "Steuerung", false, egui::pos2(300.0, 170.0), 760.0, |ui| pad(ui, 10.0, controls));
+            self.windows.controls = cwin(ctx, "controls_dlg", "Steuerung", false, egui::pos2(300.0, 170.0), 760.0, |ui| pad(ui, 10.0, controls_grid));
         }
         if self.windows.about {
             self.windows.about = cwin(ctx, "about_dlg", "Über SolidWork", false, egui::pos2(360.0, 200.0), 440.0, |ui| {
@@ -428,4 +408,38 @@ impl App {
             self.selection.clear();
         }
     }
+}
+
+/// Mouse and keyboard controls (Steuerung window, Einstellungen ▸ Maus & Tastatur).
+pub fn controls_grid(ui: &mut egui::Ui) {
+    {
+        for (a, b) in [
+            ("Drehen", "Mittlere Taste ziehen · Rechte Taste ziehen · ⌥ + ziehen · ⌥ + Zwei-Finger-Scrollen"),
+            ("Verschieben", "⇧ + mittlere/rechte Taste ziehen · ⇧ + Zwei-Finger-Scrollen"),
+            ("Zoomen", "Mausrad · Zusammenziehen · ⌃ + mittlere Taste ziehen"),
+            ("Auswählen / hinzufügen", "Klicken / ⇧-Klick oder ⌘-Klick"),
+            ("Definition editieren", "Fläche oder Baumelement doppelklicken"),
+            ("Kontextmenü", "Rechtsklick"),
+            ("Rückgängig / Wiederholen", "⌘Z / ⇧⌘Z"),
+            ("Regenerieren", "⌘G"),
+        ("Einstellungen", "⌘,"),
+            ("Standardausrichtung / Einpassen", "⌘D / ⌘F"),
+            ("KE abschließen / abbrechen", "Enter / Esc"),
+            ("Skizzierer", "Esc beendet eine Kette, dann zurück zu Auswählen; Entf löscht die Auswahl; Bemaßung doppelklicken zum Ändern"),
+        ] {
+            key_row(ui, a, b);
+        }
+    }
+}
+
+/// One row of a shortcut table: name on the left, the (wrapped) keys on the right.
+pub fn key_row(ui: &mut egui::Ui, a: &str, b: &str) {
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(egui::vec2(210.0, 18.0), egui::Layout::left_to_right(egui::Align::Min), |ui| {
+            ui.set_min_width(210.0);
+            ui.label(RichText::new(a).strong());
+        });
+        ui.add(egui::Label::new(b).wrap());
+    });
+    ui.add_space(5.0);
 }

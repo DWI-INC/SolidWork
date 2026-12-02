@@ -980,6 +980,96 @@ pub struct BodyDef {
     pub flip: bool,
 }
 
+/// Flexible Modellierung: direct edits of the solid's faces, regenerated like any feature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FlexOp {
+    /// Verschieben: translate (and rotate) the faces, the neighbours follow
+    Move,
+    /// Versatz: offset the faces along their normals
+    Offset,
+    /// Analytische Geometrie ändern: plane position or cylinder radius
+    Modify,
+    /// Formfläche ersetzen: the faces lie on the target plane
+    Replace,
+    /// Entfernen: the island / cut disappears, its neighbours close the gap
+    Remove,
+    /// Spiegeln: a mirrored copy of the island / cut
+    Mirror,
+    /// Muster: copies of the island / cut along a direction
+    Pattern,
+}
+
+impl FlexOp {
+    pub fn name(self) -> &'static str {
+        match self {
+            FlexOp::Move => "Verschieben",
+            FlexOp::Offset => "Versatz",
+            FlexOp::Modify => "Analytisch ändern",
+            FlexOp::Replace => "Formfläche ersetzen",
+            FlexOp::Remove => "Entfernen",
+            FlexOp::Mirror => "Flex-Spiegeln",
+            FlexOp::Pattern => "Flex-Muster",
+        }
+    }
+}
+
+/// Direction of a flexible move or pattern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FlexDir {
+    /// normal of the first selected face
+    Normal,
+    X,
+    Y,
+    Z,
+}
+
+impl FlexDir {
+    pub const ALL: [FlexDir; 4] = [FlexDir::Normal, FlexDir::X, FlexDir::Y, FlexDir::Z];
+    pub fn name(self) -> &'static str {
+        match self {
+            FlexDir::Normal => "Flächennormale",
+            FlexDir::X => "X-Achse",
+            FlexDir::Y => "Y-Achse",
+            FlexDir::Z => "Z-Achse",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlexDef {
+    pub op: FlexOp,
+    /// the faces acted on (an island, a cut or single faces)
+    pub faces: Vec<FaceRef>,
+    /// Verschieben / Muster direction
+    pub dir: FlexDir,
+    /// Verschieben: distance; Versatz: offset; Analytisch: new offset or radius; Muster: spacing
+    pub distance: Dim,
+    /// Verschieben: rotation about this axis through the faces' centre (None: no rotation)
+    #[serde(default)]
+    pub rot_axis: Option<FlexDir>,
+    #[serde(default = "flex_zero")]
+    pub angle: Dim,
+    /// Formfläche ersetzen: target plane; Spiegeln: mirror plane
+    #[serde(default)]
+    pub target: Option<PlaneRef>,
+    /// Muster: number of instances including the original
+    #[serde(default = "flex_three")]
+    pub count: Dim,
+}
+
+fn flex_zero() -> Dim {
+    Dim::v(0.0)
+}
+fn flex_three() -> Dim {
+    Dim::v(3.0)
+}
+
+impl FlexDef {
+    pub fn new(op: FlexOp) -> FlexDef {
+        FlexDef { op, faces: vec![], dir: FlexDir::Normal, distance: Dim::v(5.0), rot_axis: None, angle: Dim::v(0.0), target: None, count: Dim::v(3.0) }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum FeatureKind {
     DatumPlane(DatumPlaneDef),
@@ -1006,6 +1096,7 @@ pub enum FeatureKind {
     Curve(CurveDef),
     Surface(SurfaceDef),
     Body(BodyDef),
+    Flex(FlexDef),
 }
 
 impl FeatureKind {
@@ -1231,6 +1322,7 @@ impl FeatureKind {
                 BodyOp::Split => "Körper teilen",
                 _ => "Boolesche Operation",
             },
+            FeatureKind::Flex(d) => d.op.name(),
         }
     }
 
@@ -1287,6 +1379,15 @@ impl FeatureKind {
                 BodyOp::Split => "Körper teilen ",
                 _ => "Boolesche Operation ",
             },
+            FeatureKind::Flex(d) => match d.op {
+                FlexOp::Move => "Verschieben ",
+                FlexOp::Offset => "Versatz ",
+                FlexOp::Modify => "Analytisch ändern ",
+                FlexOp::Replace => "Formfläche ersetzen ",
+                FlexOp::Remove => "Entfernen ",
+                FlexOp::Mirror => "Flex-Spiegeln ",
+                FlexOp::Pattern => "Flex-Muster ",
+            },
         }
     }
 
@@ -1316,6 +1417,7 @@ impl FeatureKind {
             FeatureKind::Curve(_) => "∼",
             FeatureKind::Surface(_) => "◇",
             FeatureKind::Body(_) => "■",
+            FeatureKind::Flex(_) => "⇲",
         }
     }
 

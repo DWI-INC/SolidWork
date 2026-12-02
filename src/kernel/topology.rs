@@ -4,7 +4,7 @@
 use super::csg::*;
 use super::math::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use super::fasthash::FastMap as HashMap;
 
 /// Polygon tags above this bit identify separate bodies (assembly components).
 pub const BODY_SHIFT: u32 = 20;
@@ -215,7 +215,7 @@ impl Topology {
         }
         let tol = (t.bbox.diagonal() * 2e-8).max(1e-6);
         let cell = tol * 10.0;
-        let mut weld: HashMap<Key, Vec<usize>> = HashMap::new();
+        let mut weld: HashMap<Key, Vec<usize>> = HashMap::default();
         let key = |p: V3, c: f64| -> Key { ((p.x / c).floor() as i64, (p.y / c).floor() as i64, (p.z / c).floor() as i64) };
         // separate bodies (assembly components, tag >> BODY_SHIFT) never share vertices
         let mut pos_body: Vec<u32> = Vec::new();
@@ -323,7 +323,19 @@ impl Topology {
 
     fn repair_t_junctions(&mut self, tol: f64, pos_body: &[u32]) {
         let diag = self.bbox.diagonal().max(1e-6);
-        let cell = diag / 64.0;
+        // Grid cells about half the mean edge length: each vertex then only tests the few edges
+        // passing near it. A fixed diag/64 grid put thousands of edges into one cell on dense
+        // parts (seconds per regeneration). The bounds keep the walk below its 4096-step cap.
+        let (mut len_sum, mut edge_count) = (0.0, 0usize);
+        for poly in &self.polys {
+            let n = poly.len();
+            for e in 0..n {
+                len_sum += (self.positions[poly[(e + 1) % n]] - self.positions[poly[e]]).length();
+                edge_count += 1;
+            }
+        }
+        let mean = if edge_count > 0 { len_sum / edge_count as f64 } else { diag };
+        let cell = (mean * 0.5).clamp(diag / 1024.0, diag / 64.0);
         let bmin = self.bbox.min;
         let key = |p: V3| -> Key { (((p.x - bmin.x) / cell).floor() as i64, ((p.y - bmin.y) / cell).floor() as i64, ((p.z - bmin.z) / cell).floor() as i64) };
         let cells_along = |a: V3, b: V3| -> Vec<Key> {
@@ -383,7 +395,7 @@ impl Topology {
             }
             out
         };
-        let mut grid: HashMap<Key, Vec<(usize, usize)>> = HashMap::new();
+        let mut grid: HashMap<Key, Vec<(usize, usize)>> = HashMap::default();
         for (pi, poly) in self.polys.iter().enumerate() {
             let n = poly.len();
             for e in 0..n {
@@ -392,23 +404,35 @@ impl Topology {
                 }
             }
         }
-        let mut inserts: HashMap<usize, HashMap<usize, Vec<(f64, usize)>>> = HashMap::new();
+        let mut inserts: HashMap<usize, HashMap<usize, Vec<(f64, usize)>>> = HashMap::default();
+        // reused for every vertex: the cells around it and the edges found in them
+        let mut keys: Vec<Key> = Vec::with_capacity(8);
+        let mut cands: Vec<(usize, usize)> = Vec::new();
         for (vi, &p) in self.positions.iter().enumerate() {
-            let mut keys = HashSet::new();
+            keys.clear();
             for sx in [-tol, tol] {
                 for sy in [-tol, tol] {
                     for sz in [-tol, tol] {
-                        keys.insert(key(p + V3::new(sx, sy, sz)));
+                        let k = key(p + V3::new(sx, sy, sz));
+                        if !keys.contains(&k) {
+                            keys.push(k);
+                        }
                     }
                 }
             }
-            let mut seen = HashSet::new();
-            for k in keys {
-                let Some(list) = grid.get(&k) else { continue };
-                for &(pi, e) in list {
-                    if !seen.insert((pi, e)) {
-                        continue;
-                    }
+            cands.clear();
+            for k in &keys {
+                if let Some(list) = grid.get(k) {
+                    cands.extend_from_slice(list);
+                }
+            }
+            // an edge crossing several of the cells is tested once
+            if keys.len() > 1 {
+                cands.sort_unstable();
+                cands.dedup();
+            }
+            {
+                for &(pi, e) in &cands {
                     if self.tags[pi] >> BODY_SHIFT != pos_body[vi] {
                         continue;
                     }
@@ -464,7 +488,7 @@ impl Topology {
     /// cutter's boundary line; the gap would otherwise be drawn as a stray edge across the face.
     fn close_open_seams(&mut self, pos_body: &[u32]) {
         let loose = self.bbox.diagonal().max(1e-6) * 5e-6;
-        let mut count: HashMap<(usize, usize), (usize, usize, usize)> = HashMap::new();
+        let mut count: HashMap<(usize, usize), (usize, usize, usize)> = HashMap::default();
         for (pi, poly) in self.polys.iter().enumerate() {
             for e in 0..poly.len() {
                 let (u, v) = (poly[e], poly[(e + 1) % poly.len()]);
@@ -479,7 +503,7 @@ impl Topology {
         let mut verts: Vec<usize> = open.iter().flat_map(|&(pi, e)| [self.polys[pi][e], self.polys[pi][(e + 1) % self.polys[pi].len()]]).collect();
         verts.sort_unstable();
         verts.dedup();
-        let mut inserts: HashMap<usize, HashMap<usize, Vec<(f64, usize)>>> = HashMap::new();
+        let mut inserts: HashMap<usize, HashMap<usize, Vec<(f64, usize)>>> = HashMap::default();
         for &(pi, e) in &open {
             let poly = &self.polys[pi];
             let (ia, ib) = (poly[e], poly[(e + 1) % poly.len()]);
@@ -525,7 +549,7 @@ impl Topology {
     }
 
     fn build_edges(&mut self) {
-        let mut edge_map: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+        let mut edge_map: HashMap<(usize, usize), Vec<usize>> = HashMap::default();
         for (pi, poly) in self.polys.iter().enumerate() {
             let n = poly.len();
             for e in 0..n {
@@ -577,7 +601,7 @@ impl Topology {
                 self.draw_edges.push(k);
             }
         }
-        let mut face_index: HashMap<usize, usize> = HashMap::new();
+        let mut face_index: HashMap<usize, usize> = HashMap::default();
         self.poly_face = vec![0; self.polys.len()];
         for pi in 0..self.polys.len() {
             let r = find(&mut parent, pi);
@@ -620,7 +644,7 @@ impl Topology {
             }
             segs.push(Seg { a: k.0, b: k.1, pa: pp, pb: qq, fa: fp, fb: fq });
         }
-        let mut vert_segs: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut vert_segs: HashMap<usize, Vec<usize>> = HashMap::default();
         for (i, s) in segs.iter().enumerate() {
             vert_segs.entry(s.a).or_default().push(i);
             vert_segs.entry(s.b).or_default().push(i);
@@ -700,7 +724,7 @@ impl Topology {
         let pts: Vec<V3> = verts.iter().map(|&v| self.positions[v]).collect();
         let n = pts.len();
         let seg_count = if closed { n } else { n - 1 };
-        let mut lookup: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
+        let mut lookup: HashMap<(usize, usize), (usize, usize)> = HashMap::default();
         for s in segs {
             lookup.insert((s.0.min(s.1), s.0.max(s.1)), (s.2, s.3));
         }

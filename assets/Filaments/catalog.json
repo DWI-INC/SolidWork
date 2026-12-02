@@ -1,0 +1,3902 @@
+{
+ "brand": "Bambu Lab",
+ "variants": [
+  {
+   "id": "ABS__40100__White",
+   "line": "ABS",
+   "color": "White",
+   "code": "40100",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS__40101__Black",
+   "line": "ABS",
+   "color": "Black",
+   "code": "40101",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS__40102__Silver",
+   "line": "ABS",
+   "color": "Silver",
+   "code": "40102",
+   "hex": [
+    "#87909A"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS__40200__Red",
+   "line": "ABS",
+   "color": "Red",
+   "code": "40200",
+   "hex": [
+    "#D32941"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS__40300__Orange",
+   "line": "ABS",
+   "color": "Orange",
+   "code": "40300",
+   "hex": [
+    "#FF6A13"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS__40402__Tangerine_Yellow",
+   "line": "ABS",
+   "color": "Tangerine Yellow",
+   "code": "40402",
+   "hex": [
+    "#FFC72C"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS__40500__Bambu_Green",
+   "line": "ABS",
+   "color": "Bambu Green",
+   "code": "40500",
+   "hex": [
+    "#00AE42"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS__40502__Olive",
+   "line": "ABS",
+   "color": "Olive",
+   "code": "40502",
+   "hex": [
+    "#789D4A"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS__40600__Blue",
+   "line": "ABS",
+   "color": "Blue",
+   "code": "40600",
+   "hex": [
+    "#0A2CA5"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS__40601__Azure",
+   "line": "ABS",
+   "color": "Azure",
+   "code": "40601",
+   "hex": [
+    "#489FDF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS__40602__Navy_Blue",
+   "line": "ABS",
+   "color": "Navy Blue",
+   "code": "40602",
+   "hex": [
+    "#0C2340"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS_GF__41100__White",
+   "line": "ABS-GF",
+   "color": "White",
+   "code": "41100",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS_GF__41101__Black",
+   "line": "ABS-GF",
+   "color": "Black",
+   "code": "41101",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS_GF__41102__Gray",
+   "line": "ABS-GF",
+   "color": "Gray",
+   "code": "41102",
+   "hex": [
+    "#C6C6C6"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS_GF__41200__Red",
+   "line": "ABS-GF",
+   "color": "Red",
+   "code": "41200",
+   "hex": [
+    "#E83100"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS_GF__41300__Orange",
+   "line": "ABS-GF",
+   "color": "Orange",
+   "code": "41300",
+   "hex": [
+    "#F48438"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ABS_GF__41600__Blue",
+   "line": "ABS-GF",
+   "color": "Blue",
+   "code": "41600",
+   "hex": [
+    "#0C3B95"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ASA__45100__White",
+   "line": "ASA",
+   "color": "White",
+   "code": "45100",
+   "hex": [
+    "#FFFAF2"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ASA__45101__Black",
+   "line": "ASA",
+   "color": "Black",
+   "code": "45101",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ASA__45102__Gray",
+   "line": "ASA",
+   "color": "Gray",
+   "code": "45102",
+   "hex": [
+    "#8A949E"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ASA__45200__Red",
+   "line": "ASA",
+   "color": "Red",
+   "code": "45200",
+   "hex": [
+    "#E02928"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ASA__45500__Green",
+   "line": "ASA",
+   "color": "Green",
+   "code": "45500",
+   "hex": [
+    "#00A6A0"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ASA__45600__Blue",
+   "line": "ASA",
+   "color": "Blue",
+   "code": "45600",
+   "hex": [
+    "#2140B4"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ASA_Aero__46100__White",
+   "line": "ASA Aero",
+   "color": "White",
+   "code": "46100",
+   "hex": [
+    "#F5F1DD"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "ASA_CF__46101__Black",
+   "line": "ASA-CF",
+   "color": "Black",
+   "code": "46101",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PA6_CF__72100__Black",
+   "line": "PA6-CF",
+   "color": "Black",
+   "code": "72100",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PA6_GF__72102__White",
+   "line": "PA6-GF",
+   "color": "White",
+   "code": "72102",
+   "hex": [
+    "#EAEAE4"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PA6_GF__72103__Gray",
+   "line": "PA6-GF",
+   "color": "Gray",
+   "code": "72103",
+   "hex": [
+    "#353533"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PA6_GF__72104__Black",
+   "line": "PA6-GF",
+   "color": "Black",
+   "code": "72104",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PA6_GF__72200__Orange",
+   "line": "PA6-GF",
+   "color": "Orange",
+   "code": "72200",
+   "hex": [
+    "#FF4800"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PA6_GF__72400__Yellow",
+   "line": "PA6-GF",
+   "color": "Yellow",
+   "code": "72400",
+   "hex": [
+    "#FFCE00"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PA6_GF__72500__Lime",
+   "line": "PA6-GF",
+   "color": "Lime",
+   "code": "72500",
+   "hex": [
+    "#C5ED48"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PA6_GF__72600__Blue",
+   "line": "PA6-GF",
+   "color": "Blue",
+   "code": "72600",
+   "hex": [
+    "#75AED8"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PA6_GF__72800__Brown",
+   "line": "PA6-GF",
+   "color": "Brown",
+   "code": "72800",
+   "hex": [
+    "#5B492F"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PAHT_CF__70100__Black",
+   "line": "PAHT-CF",
+   "color": "Black",
+   "code": "70100",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PC__60100__White",
+   "line": "PC",
+   "color": "White",
+   "code": "60100",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PC__60101__Black",
+   "line": "PC",
+   "color": "Black",
+   "code": "60101",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PC__60102__Clear_Black",
+   "line": "PC",
+   "color": "Clear Black",
+   "code": "60102",
+   "hex": [
+    "#686865"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PC__60103__Transparent",
+   "line": "PC",
+   "color": "Transparent",
+   "code": "60103",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PC_FR__63100__Black",
+   "line": "PC FR",
+   "color": "Black",
+   "code": "63100",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PC_FR__63101__White",
+   "line": "PC FR",
+   "color": "White",
+   "code": "63101",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PC_FR__63102__Gray",
+   "line": "PC FR",
+   "color": "Gray",
+   "code": "63102",
+   "hex": [
+    "#A8A8AA"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30105__Black",
+   "line": "PETG Basic",
+   "color": "Black",
+   "code": "30105",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30106__White",
+   "line": "PETG Basic",
+   "color": "White",
+   "code": "30106",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30107__Gray",
+   "line": "PETG Basic",
+   "color": "Gray",
+   "code": "30107",
+   "hex": [
+    "#7F7E83"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30108__Misty_Blue",
+   "line": "PETG Basic",
+   "color": "Misty Blue",
+   "code": "30108",
+   "hex": [
+    "#688197"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30201__Red",
+   "line": "PETG Basic",
+   "color": "Red",
+   "code": "30201",
+   "hex": [
+    "#D6001C"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30301__Orange",
+   "line": "PETG Basic",
+   "color": "Orange",
+   "code": "30301",
+   "hex": [
+    "#FF671F"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30402__Yellow",
+   "line": "PETG Basic",
+   "color": "Yellow",
+   "code": "30402",
+   "hex": [
+    "#FCE300"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30403__Dark_Beige",
+   "line": "PETG Basic",
+   "color": "Dark Beige",
+   "code": "30403",
+   "hex": [
+    "#DBC8B6"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30404__Sunflower_Yellow",
+   "line": "PETG Basic",
+   "color": "Sunflower Yellow",
+   "code": "30404",
+   "hex": [
+    "#FFB81C"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30502__Green",
+   "line": "PETG Basic",
+   "color": "Green",
+   "code": "30502",
+   "hex": [
+    "#009639"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30503__Pine_Green",
+   "line": "PETG Basic",
+   "color": "Pine Green",
+   "code": "30503",
+   "hex": [
+    "#034638"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30504__Bright_Green",
+   "line": "PETG Basic",
+   "color": "Bright Green",
+   "code": "30504",
+   "hex": [
+    "#97D700"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30603__Reflex_Blue",
+   "line": "PETG Basic",
+   "color": "Reflex Blue",
+   "code": "30603",
+   "hex": [
+    "#001489"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30604__Navy_Blue",
+   "line": "PETG Basic",
+   "color": "Navy Blue",
+   "code": "30604",
+   "hex": [
+    "#0086D6"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30701__Purple",
+   "line": "PETG Basic",
+   "color": "Purple",
+   "code": "30701",
+   "hex": [
+    "#8A75D1"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30702__Hot_Pink",
+   "line": "PETG Basic",
+   "color": "Hot Pink",
+   "code": "30702",
+   "hex": [
+    "#F277C6"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Basic__30800__Dark_Brown",
+   "line": "PETG Basic",
+   "color": "Dark Brown",
+   "code": "30800",
+   "hex": [
+    "#4F2C1D"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_CF__31100__Black",
+   "line": "PETG-CF",
+   "color": "Black",
+   "code": "31100",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_CF__31101__Titan_Gray",
+   "line": "PETG-CF",
+   "color": "Titan Gray",
+   "code": "31101",
+   "hex": [
+    "#565656"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_CF__31200__Brick_Red",
+   "line": "PETG-CF",
+   "color": "Brick Red",
+   "code": "31200",
+   "hex": [
+    "#9F332A"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_CF__31500__Malachite_Green",
+   "line": "PETG-CF",
+   "color": "Malachite Green",
+   "code": "31500",
+   "hex": [
+    "#16B08E"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_CF__31600__Indigo_Blue",
+   "line": "PETG-CF",
+   "color": "Indigo Blue",
+   "code": "31600",
+   "hex": [
+    "#324585"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_CF__31700__Violet_Purple",
+   "line": "PETG-CF",
+   "color": "Violet Purple",
+   "code": "31700",
+   "hex": [
+    "#583061"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Matte__35100__White",
+   "line": "PETG Matte",
+   "color": "White",
+   "code": "35100",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Matte__35101__Black",
+   "line": "PETG Matte",
+   "color": "Black",
+   "code": "35101",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Matte__35102__Gray",
+   "line": "PETG Matte",
+   "color": "Gray",
+   "code": "35102",
+   "hex": [
+    "#7F7E83"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Matte__35500__Lime",
+   "line": "PETG Matte",
+   "color": "Lime",
+   "code": "35500",
+   "hex": [
+    "#C0DF16"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Matte__35501__Avocado_Green",
+   "line": "PETG Matte",
+   "color": "Avocado Green",
+   "code": "35501",
+   "hex": [
+    "#BCE194"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Matte__35600__Baby_Blue",
+   "line": "PETG Matte",
+   "color": "Baby Blue",
+   "code": "35600",
+   "hex": [
+    "#B9D9EB"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Matte__35700__Pink",
+   "line": "PETG Matte",
+   "color": "Pink",
+   "code": "35700",
+   "hex": [
+    "#FABBCB"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Matte__35702__Violet",
+   "line": "PETG Matte",
+   "color": "Violet",
+   "code": "35702",
+   "hex": [
+    "#A7A4E0"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Translucent__32100__Gray",
+   "line": "PETG Translucent",
+   "color": "Gray",
+   "code": "32100",
+   "hex": [
+    "#8E8E8E"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Translucent__32101__Clear",
+   "line": "PETG Translucent",
+   "color": "Clear",
+   "code": "32101",
+   "hex": [
+    "#E0E0E0"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Translucent__32200__Pink",
+   "line": "PETG Translucent",
+   "color": "Pink",
+   "code": "32200",
+   "hex": [
+    "#F9C1BD"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Translucent__32300__Orange",
+   "line": "PETG Translucent",
+   "color": "Orange",
+   "code": "32300",
+   "hex": [
+    "#FF911A"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Translucent__32500__Olive",
+   "line": "PETG Translucent",
+   "color": "Olive",
+   "code": "32500",
+   "hex": [
+    "#748C45"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Translucent__32501__Teal",
+   "line": "PETG Translucent",
+   "color": "Teal",
+   "code": "32501",
+   "hex": [
+    "#77EDD7"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Translucent__32600__Light_Blue",
+   "line": "PETG Translucent",
+   "color": "Light Blue",
+   "code": "32600",
+   "hex": [
+    "#61B0FF"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Translucent__32700__Purple",
+   "line": "PETG Translucent",
+   "color": "Purple",
+   "code": "32700",
+   "hex": [
+    "#D6ABFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PETG_Translucent__32800__Brown",
+   "line": "PETG Translucent",
+   "color": "Brown",
+   "code": "32800",
+   "hex": [
+    "#C9A381"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PET_CF__71100__Black",
+   "line": "PET-CF",
+   "color": "Black",
+   "code": "71100",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Aero__14102__White",
+   "line": "PLA Aero",
+   "color": "White",
+   "code": "14102",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Aero__14104__Gray",
+   "line": "PLA Aero",
+   "color": "Gray",
+   "code": "14104",
+   "hex": [
+    "#CDCECA"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10100__Jade_White",
+   "line": "PLA Basic",
+   "color": "Jade White",
+   "code": "10100",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10101__Black",
+   "line": "PLA Basic",
+   "color": "Black",
+   "code": "10101",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10102__Silver",
+   "line": "PLA Basic",
+   "color": "Silver",
+   "code": "10102",
+   "hex": [
+    "#A6A9AA"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10103__Gray",
+   "line": "PLA Basic",
+   "color": "Gray",
+   "code": "10103",
+   "hex": [
+    "#8E9089"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10104__Light_Gray",
+   "line": "PLA Basic",
+   "color": "Light Gray",
+   "code": "10104",
+   "hex": [
+    "#D1D3D5"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10105__Dark_Gray",
+   "line": "PLA Basic",
+   "color": "Dark Gray",
+   "code": "10105",
+   "hex": [
+    "#545454"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10200__Red",
+   "line": "PLA Basic",
+   "color": "Red",
+   "code": "10200",
+   "hex": [
+    "#C12E1F"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10201__Beige",
+   "line": "PLA Basic",
+   "color": "Beige",
+   "code": "10201",
+   "hex": [
+    "#F7E6DE"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10202__Magenta",
+   "line": "PLA Basic",
+   "color": "Magenta",
+   "code": "10202",
+   "hex": [
+    "#EC008C"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10203__Pink",
+   "line": "PLA Basic",
+   "color": "Pink",
+   "code": "10203",
+   "hex": [
+    "#F55A74"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10204__Hot_Pink",
+   "line": "PLA Basic",
+   "color": "Hot Pink",
+   "code": "10204",
+   "hex": [
+    "#F5547C"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10205__Maroon_Red",
+   "line": "PLA Basic",
+   "color": "Maroon Red",
+   "code": "10205",
+   "hex": [
+    "#9D2235"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10300__Orange",
+   "line": "PLA Basic",
+   "color": "Orange",
+   "code": "10300",
+   "hex": [
+    "#FF6A13"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10301__Pumpkin_Orange",
+   "line": "PLA Basic",
+   "color": "Pumpkin Orange",
+   "code": "10301",
+   "hex": [
+    "#FF9016"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10400__Yellow",
+   "line": "PLA Basic",
+   "color": "Yellow",
+   "code": "10400",
+   "hex": [
+    "#F4EE2A"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10401__Gold",
+   "line": "PLA Basic",
+   "color": "Gold",
+   "code": "10401",
+   "hex": [
+    "#E4BD68"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10402__Sunflower_Yellow",
+   "line": "PLA Basic",
+   "color": "Sunflower Yellow",
+   "code": "10402",
+   "hex": [
+    "#FEC600"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10501__Bambu_Green",
+   "line": "PLA Basic",
+   "color": "Bambu Green",
+   "code": "10501",
+   "hex": [
+    "#00AE42"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10502__Mistletoe_Green",
+   "line": "PLA Basic",
+   "color": "Mistletoe Green",
+   "code": "10502",
+   "hex": [
+    "#3F8E43"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10503__Bright_Green",
+   "line": "PLA Basic",
+   "color": "Bright Green",
+   "code": "10503",
+   "hex": [
+    "#BECF00"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10601__Blue",
+   "line": "PLA Basic",
+   "color": "Blue",
+   "code": "10601",
+   "hex": [
+    "#0A2989"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10602__Blue_Grey",
+   "line": "PLA Basic",
+   "color": "Blue Grey",
+   "code": "10602",
+   "hex": [
+    "#5B6579"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10603__Cyan",
+   "line": "PLA Basic",
+   "color": "Cyan",
+   "code": "10603",
+   "hex": [
+    "#0086D6"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10604__Cobalt_Blue",
+   "line": "PLA Basic",
+   "color": "Cobalt Blue",
+   "code": "10604",
+   "hex": [
+    "#0056B8"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10605__Turquoise",
+   "line": "PLA Basic",
+   "color": "Turquoise",
+   "code": "10605",
+   "hex": [
+    "#00B1B7"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10700__Purple",
+   "line": "PLA Basic",
+   "color": "Purple",
+   "code": "10700",
+   "hex": [
+    "#5E43B7"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10701__Indigo_Purple",
+   "line": "PLA Basic",
+   "color": "Indigo Purple",
+   "code": "10701",
+   "hex": [
+    "#482960"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10800__Brown",
+   "line": "PLA Basic",
+   "color": "Brown",
+   "code": "10800",
+   "hex": [
+    "#9D432C"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10801__Bronze",
+   "line": "PLA Basic",
+   "color": "Bronze",
+   "code": "10801",
+   "hex": [
+    "#847D48"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic__10802__Cocoa_Brown",
+   "line": "PLA Basic",
+   "color": "Cocoa Brown",
+   "code": "10802",
+   "hex": [
+    "#6F5034"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic_Gradient__10900__Arctic_Whisper",
+   "line": "PLA Basic Gradient",
+   "color": "Arctic Whisper",
+   "code": "10900",
+   "hex": [
+    "#FFFFFF",
+    "#9CDBD9"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic_Gradient__10901__Solar_Breeze",
+   "line": "PLA Basic Gradient",
+   "color": "Solar Breeze",
+   "code": "10901",
+   "hex": [
+    "#FFFFFF",
+    "#E94B3C"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic_Gradient__10902__Ocean_to_Meadow",
+   "line": "PLA Basic Gradient",
+   "color": "Ocean to Meadow",
+   "code": "10902",
+   "hex": [
+    "#54FF9B",
+    "#307FE2"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic_Gradient__10903__Pink_Citrus",
+   "line": "PLA Basic Gradient",
+   "color": "Pink Citrus",
+   "code": "10903",
+   "hex": [
+    "#F78F77",
+    "#E4505A"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic_Gradient__10904__Mint_Lime",
+   "line": "PLA Basic Gradient",
+   "color": "Mint Lime",
+   "code": "10904",
+   "hex": [
+    "#4EC939",
+    "#B6FF43"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic_Gradient__10905__Blueberry_Bubblegum",
+   "line": "PLA Basic Gradient",
+   "color": "Blueberry Bubblegum",
+   "code": "10905",
+   "hex": [
+    "#6FCAEF",
+    "#8573DD"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic_Gradient__10906__Dusk_Glare",
+   "line": "PLA Basic Gradient",
+   "color": "Dusk Glare",
+   "code": "10906",
+   "hex": [
+    "#ED9558",
+    "#CE4406"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Basic_Gradient__10907__Cotton_Candy_Cloud",
+   "line": "PLA Basic Gradient",
+   "color": "Cotton Candy Cloud",
+   "code": "10907",
+   "hex": [
+    "#E7C1D5",
+    "#8EC9E9"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_CF__14100__Black",
+   "line": "PLA-CF",
+   "color": "Black",
+   "code": "14100",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_CF__14101__Lava_Gray",
+   "line": "PLA-CF",
+   "color": "Lava Gray",
+   "code": "14101",
+   "hex": [
+    "#4D5054"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_CF__14200__Burgundy_Red",
+   "line": "PLA-CF",
+   "color": "Burgundy Red",
+   "code": "14200",
+   "hex": [
+    "#951E23"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_CF__14500__Matcha_Green",
+   "line": "PLA-CF",
+   "color": "Matcha Green",
+   "code": "14500",
+   "hex": [
+    "#5C9748"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_CF__14600__Jeans_Blue",
+   "line": "PLA-CF",
+   "color": "Jeans Blue",
+   "code": "14600",
+   "hex": [
+    "#6E88BC"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_CF__14601__Royal_Blue",
+   "line": "PLA-CF",
+   "color": "Royal Blue",
+   "code": "14601",
+   "hex": [
+    "#2842AD"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_CF__14700__Iris_Purple",
+   "line": "PLA-CF",
+   "color": "Iris Purple",
+   "code": "14700",
+   "hex": [
+    "#69398E"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Galaxy__13203__Brown",
+   "line": "PLA Galaxy",
+   "color": "Brown",
+   "code": "13203",
+   "hex": [
+    "#684A43"
+   ],
+   "metallic": 0.35,
+   "roughness": 0.27,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Galaxy__13503__Green",
+   "line": "PLA Galaxy",
+   "color": "Green",
+   "code": "13503",
+   "hex": [
+    "#3B665E"
+   ],
+   "metallic": 0.35,
+   "roughness": 0.27,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Galaxy__13504__Nebulae",
+   "line": "PLA Galaxy",
+   "color": "Nebulae",
+   "code": "13504",
+   "hex": [
+    "#424379"
+   ],
+   "metallic": 0.35,
+   "roughness": 0.27,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Galaxy__13602__Purple",
+   "line": "PLA Galaxy",
+   "color": "Purple",
+   "code": "13602",
+   "hex": [
+    "#594177"
+   ],
+   "metallic": 0.35,
+   "roughness": 0.27,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Glow__15200__Glow_Pink",
+   "line": "PLA Glow",
+   "color": "Glow Pink",
+   "code": "15200",
+   "hex": [
+    "#F17B8F"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Glow__15300__Glow_Orange",
+   "line": "PLA Glow",
+   "color": "Glow Orange",
+   "code": "15300",
+   "hex": [
+    "#FF9D5B"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Glow__15400__Glow_Yellow",
+   "line": "PLA Glow",
+   "color": "Glow Yellow",
+   "code": "15400",
+   "hex": [
+    "#F8FF80"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Glow__15500__Glow_Green",
+   "line": "PLA Glow",
+   "color": "Glow Green",
+   "code": "15500",
+   "hex": [
+    "#A1FFAC"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Glow__15600__Glow_Blue",
+   "line": "PLA Glow",
+   "color": "Glow Blue",
+   "code": "15600",
+   "hex": [
+    "#7AC0E9"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Marble__13103__White_Marble",
+   "line": "PLA Marble",
+   "color": "White Marble",
+   "code": "13103",
+   "hex": [
+    "#F7F3F0"
+   ],
+   "metallic": 0,
+   "roughness": 0.56,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Marble__13201__Red_Granite",
+   "line": "PLA Marble",
+   "color": "Red Granite",
+   "code": "13201",
+   "hex": [
+    "#AD4E38"
+   ],
+   "metallic": 0,
+   "roughness": 0.56,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11100__Ivory_White",
+   "line": "PLA Matte",
+   "color": "Ivory White",
+   "code": "11100",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11101__Charcoal",
+   "line": "PLA Matte",
+   "color": "Charcoal",
+   "code": "11101",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11102__Ash_Gray",
+   "line": "PLA Matte",
+   "color": "Ash Gray",
+   "code": "11102",
+   "hex": [
+    "#9B9EA0"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11103__Bone_White",
+   "line": "PLA Matte",
+   "color": "Bone White",
+   "code": "11103",
+   "hex": [
+    "#CBC6B8"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11104__Nardo_Gray",
+   "line": "PLA Matte",
+   "color": "Nardo Gray",
+   "code": "11104",
+   "hex": [
+    "#757575"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11200__Scarlet_Red",
+   "line": "PLA Matte",
+   "color": "Scarlet Red",
+   "code": "11200",
+   "hex": [
+    "#DE4343"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11201__Sakura_Pink",
+   "line": "PLA Matte",
+   "color": "Sakura Pink",
+   "code": "11201",
+   "hex": [
+    "#E8AFCF"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11202__Dark_Red",
+   "line": "PLA Matte",
+   "color": "Dark Red",
+   "code": "11202",
+   "hex": [
+    "#BB3D43"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11203__Terracotta",
+   "line": "PLA Matte",
+   "color": "Terracotta",
+   "code": "11203",
+   "hex": [
+    "#B15533"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11204__Plum",
+   "line": "PLA Matte",
+   "color": "Plum",
+   "code": "11204",
+   "hex": [
+    "#950051"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11300__Mandarin_Orange",
+   "line": "PLA Matte",
+   "color": "Mandarin Orange",
+   "code": "11300",
+   "hex": [
+    "#F99963"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11400__Lemon_Yellow",
+   "line": "PLA Matte",
+   "color": "Lemon Yellow",
+   "code": "11400",
+   "hex": [
+    "#F7D959"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11401__Desert_Tan",
+   "line": "PLA Matte",
+   "color": "Desert Tan",
+   "code": "11401",
+   "hex": [
+    "#E8DBB7"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11500__Grass_Green",
+   "line": "PLA Matte",
+   "color": "Grass Green",
+   "code": "11500",
+   "hex": [
+    "#61C680"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11501__Dark_Green",
+   "line": "PLA Matte",
+   "color": "Dark Green",
+   "code": "11501",
+   "hex": [
+    "#68724D"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11502__Apple_Green",
+   "line": "PLA Matte",
+   "color": "Apple Green",
+   "code": "11502",
+   "hex": [
+    "#C2E189"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11600__Marine_Blue",
+   "line": "PLA Matte",
+   "color": "Marine Blue",
+   "code": "11600",
+   "hex": [
+    "#0078BF"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11601__Ice_Blue",
+   "line": "PLA Matte",
+   "color": "Ice Blue",
+   "code": "11601",
+   "hex": [
+    "#A3D8E1"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11602__Dark_Blue",
+   "line": "PLA Matte",
+   "color": "Dark Blue",
+   "code": "11602",
+   "hex": [
+    "#042F56"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11603__Sky_Blue",
+   "line": "PLA Matte",
+   "color": "Sky Blue",
+   "code": "11603",
+   "hex": [
+    "#56B7E6"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11700__Lilac_purple",
+   "line": "PLA Matte",
+   "color": "Lilac purple",
+   "code": "11700",
+   "hex": [
+    "#AE96D4"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11800__Latte_Brown",
+   "line": "PLA Matte",
+   "color": "Latte Brown",
+   "code": "11800",
+   "hex": [
+    "#D3B7A7"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11801__Dark_Brown",
+   "line": "PLA Matte",
+   "color": "Dark Brown",
+   "code": "11801",
+   "hex": [
+    "#7D6556"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11802__Dark_Chocolate",
+   "line": "PLA Matte",
+   "color": "Dark Chocolate",
+   "code": "11802",
+   "hex": [
+    "#4D3324"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Matte__11803__Caramel",
+   "line": "PLA Matte",
+   "color": "Caramel",
+   "code": "11803",
+   "hex": [
+    "#AE835B"
+   ],
+   "metallic": 0,
+   "roughness": 0.78,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Metal__13100__Iron_Gray_Metallic",
+   "line": "PLA Metal",
+   "color": "Iron Gray Metallic",
+   "code": "13100",
+   "hex": [
+    "#43403D"
+   ],
+   "metallic": 0.35,
+   "roughness": 0.3,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Metal__13400__Iridium_Gold_Metallic",
+   "line": "PLA Metal",
+   "color": "Iridium Gold Metallic",
+   "code": "13400",
+   "hex": [
+    "#B39B84"
+   ],
+   "metallic": 0.35,
+   "roughness": 0.3,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Metal__13500__Oxide_Green_Metallic",
+   "line": "PLA Metal",
+   "color": "Oxide Green Metallic",
+   "code": "13500",
+   "hex": [
+    "#1D7C6A"
+   ],
+   "metallic": 0.35,
+   "roughness": 0.3,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Metal__13600__Cobalt_Blue_Metallic",
+   "line": "PLA Metal",
+   "color": "Cobalt Blue Metallic",
+   "code": "13600",
+   "hex": [
+    "#39699E"
+   ],
+   "metallic": 0.35,
+   "roughness": 0.3,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Metal__13800__Copper_Brown_Metallic",
+   "line": "PLA Metal",
+   "color": "Copper Brown Metallic",
+   "code": "13800",
+   "hex": [
+    "#AA6443"
+   ],
+   "metallic": 0.35,
+   "roughness": 0.3,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Palette__18100__White",
+   "line": "PLA Palette",
+   "color": "White",
+   "code": "18100",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Palette__18101__Key",
+   "line": "PLA Palette",
+   "color": "Key",
+   "code": "18101",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Palette__18200__Magenta",
+   "line": "PLA Palette",
+   "color": "Magenta",
+   "code": "18200",
+   "hex": [
+    "#E24585"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Palette__18400__Yellow",
+   "line": "PLA Palette",
+   "color": "Yellow",
+   "code": "18400",
+   "hex": [
+    "#FCE300"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Palette__18600__Cyan",
+   "line": "PLA Palette",
+   "color": "Cyan",
+   "code": "18600",
+   "hex": [
+    "#0090DA"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Pure__17100__Pure_White",
+   "line": "PLA Pure",
+   "color": "Pure White",
+   "code": "17100",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Pure__17101__Absolute_Black",
+   "line": "PLA Pure",
+   "color": "Absolute Black",
+   "code": "17101",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Pure__17200__Milky_Pink",
+   "line": "PLA Pure",
+   "color": "Milky Pink",
+   "code": "17200",
+   "hex": [
+    "#F7CED7"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Pure__17300__Apricot",
+   "line": "PLA Pure",
+   "color": "Apricot",
+   "code": "17300",
+   "hex": [
+    "#FFB673"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Pure__17600__Baby_Blue",
+   "line": "PLA Pure",
+   "color": "Baby Blue",
+   "code": "17600",
+   "hex": [
+    "#A4DBE8"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13108__Titan_Gray",
+   "line": "PLA Silk+",
+   "color": "Titan Gray",
+   "code": "13108",
+   "hex": [
+    "#5F6367"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13109__Silver",
+   "line": "PLA Silk+",
+   "color": "Silver",
+   "code": "13109",
+   "hex": [
+    "#C8C8C8"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13110__White",
+   "line": "PLA Silk+",
+   "color": "White",
+   "code": "13110",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13205__Candy_Red",
+   "line": "PLA Silk+",
+   "color": "Candy Red",
+   "code": "13205",
+   "hex": [
+    "#D02727"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13206__Rose_Gold",
+   "line": "PLA Silk+",
+   "color": "Rose Gold",
+   "code": "13206",
+   "hex": [
+    "#BA9594"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13207__Pink",
+   "line": "PLA Silk+",
+   "color": "Pink",
+   "code": "13207",
+   "hex": [
+    "#F7ADA6"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13404__Champagne",
+   "line": "PLA Silk+",
+   "color": "Champagne",
+   "code": "13404",
+   "hex": [
+    "#F3CFB2"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13405__Gold",
+   "line": "PLA Silk+",
+   "color": "Gold",
+   "code": "13405",
+   "hex": [
+    "#F4A925"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13506__Candy_Green",
+   "line": "PLA Silk+",
+   "color": "Candy Green",
+   "code": "13506",
+   "hex": [
+    "#018814"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13507__Mint",
+   "line": "PLA Silk+",
+   "color": "Mint",
+   "code": "13507",
+   "hex": [
+    "#96DCB9"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13603__Baby_Blue",
+   "line": "PLA Silk+",
+   "color": "Baby Blue",
+   "code": "13603",
+   "hex": [
+    "#A8C6EE"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13604__Blue",
+   "line": "PLA Silk+",
+   "color": "Blue",
+   "code": "13604",
+   "hex": [
+    "#008BDA"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk__13702__Purple",
+   "line": "PLA Silk+",
+   "color": "Purple",
+   "code": "13702",
+   "hex": [
+    "#8671CB"
+   ],
+   "metallic": 0,
+   "roughness": 0.19,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk_Multi_Color__13901__Gilded_Rose",
+   "line": "PLA Silk Multi-Color",
+   "color": "Gilded Rose",
+   "code": "13901",
+   "hex": [
+    "#E74176",
+    "#FF9425"
+   ],
+   "metallic": 0,
+   "roughness": 0.2,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk_Multi_Color__13902__Midnight_Blaze",
+   "line": "PLA Silk Multi-Color",
+   "color": "Midnight Blaze",
+   "code": "13902",
+   "hex": [
+    "#0047BB",
+    "#7D1B49"
+   ],
+   "metallic": 0,
+   "roughness": 0.2,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk_Multi_Color__13903__Neon_City",
+   "line": "PLA Silk Multi-Color",
+   "color": "Neon City",
+   "code": "13903",
+   "hex": [
+    "#0047BB",
+    "#BB22A3"
+   ],
+   "metallic": 0,
+   "roughness": 0.2,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk_Multi_Color__13904__Blue_Hawaii",
+   "line": "PLA Silk Multi-Color",
+   "color": "Blue Hawaii",
+   "code": "13904",
+   "hex": [
+    "#60A4E8",
+    "#4DE5A0"
+   ],
+   "metallic": 0,
+   "roughness": 0.2,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk_Multi_Color__13905__Velvet_Eclipse",
+   "line": "PLA Silk Multi-Color",
+   "color": "Velvet Eclipse",
+   "code": "13905",
+   "hex": [
+    "#000000",
+    "#A34342"
+   ],
+   "metallic": 0,
+   "roughness": 0.2,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk_Multi_Color__13906__South_Beach",
+   "line": "PLA Silk Multi-Color",
+   "color": "South Beach",
+   "code": "13906",
+   "hex": [
+    "#558694",
+    "#9E7D9B"
+   ],
+   "metallic": 0,
+   "roughness": 0.2,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk_Multi_Color__13909__Aurora_Purple",
+   "line": "PLA Silk Multi-Color",
+   "color": "Aurora Purple",
+   "code": "13909",
+   "hex": [
+    "#2B5BB8"
+   ],
+   "metallic": 0,
+   "roughness": 0.2,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk_Multi_Color__13912__Dawn_Radiance",
+   "line": "PLA Silk Multi-Color",
+   "color": "Dawn Radiance",
+   "code": "13912",
+   "hex": [
+    "#A871B7",
+    "#82ADBB"
+   ],
+   "metallic": 0,
+   "roughness": 0.2,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk_Multi_Color__13913__Mystic_Magenta",
+   "line": "PLA Silk Multi-Color",
+   "color": "Mystic Magenta",
+   "code": "13913",
+   "hex": [
+    "#720062",
+    "#3A913F"
+   ],
+   "metallic": 0,
+   "roughness": 0.2,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Silk_Multi_Color__13916__Phantom_Blue",
+   "line": "PLA Silk Multi-Color",
+   "color": "Phantom Blue",
+   "code": "13916",
+   "hex": [
+    "#000000",
+    "#00629B"
+   ],
+   "metallic": 0,
+   "roughness": 0.2,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Sparkle__13101__Onyx_Black_Sparkle",
+   "line": "PLA Sparkle",
+   "color": "Onyx Black Sparkle",
+   "code": "13101",
+   "hex": [
+    "#2D2B28"
+   ],
+   "metallic": 0,
+   "roughness": 0.31,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Sparkle__13102__Slate_Gray_Sparkle",
+   "line": "PLA Sparkle",
+   "color": "Slate Gray Sparkle",
+   "code": "13102",
+   "hex": [
+    "#8E9089"
+   ],
+   "metallic": 0,
+   "roughness": 0.31,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Sparkle__13200__Crimson_Red_Sparkle",
+   "line": "PLA Sparkle",
+   "color": "Crimson Red Sparkle",
+   "code": "13200",
+   "hex": [
+    "#792B36"
+   ],
+   "metallic": 0,
+   "roughness": 0.31,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Sparkle__13402__Classic_Gold_Sparkle",
+   "line": "PLA Sparkle",
+   "color": "Classic Gold Sparkle",
+   "code": "13402",
+   "hex": [
+    "#CEA629"
+   ],
+   "metallic": 0,
+   "roughness": 0.31,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Sparkle__13501__Alpine_Green_Sparkle",
+   "line": "PLA Sparkle",
+   "color": "Alpine Green Sparkle",
+   "code": "13501",
+   "hex": [
+    "#3F5443"
+   ],
+   "metallic": 0,
+   "roughness": 0.31,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Sparkle__13700__Royal_Purple_Sparkle",
+   "line": "PLA Sparkle",
+   "color": "Royal Purple Sparkle",
+   "code": "13700",
+   "hex": [
+    "#483D8B"
+   ],
+   "metallic": 0,
+   "roughness": 0.31,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Tough__12104__Black",
+   "line": "PLA Tough+",
+   "color": "Black",
+   "code": "12104",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Tough__12105__Gray",
+   "line": "PLA Tough+",
+   "color": "Gray",
+   "code": "12105",
+   "hex": [
+    "#AFB1AE"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Tough__12106__Silver",
+   "line": "PLA Tough+",
+   "color": "Silver",
+   "code": "12106",
+   "hex": [
+    "#959698"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Tough__12107__White",
+   "line": "PLA Tough+",
+   "color": "White",
+   "code": "12107",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Tough__12301__Orange",
+   "line": "PLA Tough+",
+   "color": "Orange",
+   "code": "12301",
+   "hex": [
+    "#DC3A27"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Tough__12401__Yellow",
+   "line": "PLA Tough+",
+   "color": "Yellow",
+   "code": "12401",
+   "hex": [
+    "#F4D53F"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Tough__12601__Cyan",
+   "line": "PLA Tough+",
+   "color": "Cyan",
+   "code": "12601",
+   "hex": [
+    "#009BD8"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Translucent__13210__Red",
+   "line": "PLA Translucent",
+   "color": "Red",
+   "code": "13210",
+   "hex": [
+    "#B50011"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Translucent__13211__Cherry_Pink",
+   "line": "PLA Translucent",
+   "color": "Cherry Pink",
+   "code": "13211",
+   "hex": [
+    "#F5B6CD"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Translucent__13301__Orange",
+   "line": "PLA Translucent",
+   "color": "Orange",
+   "code": "13301",
+   "hex": [
+    "#F74E02"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Translucent__13410__Mellow_Yellow",
+   "line": "PLA Translucent",
+   "color": "Mellow Yellow",
+   "code": "13410",
+   "hex": [
+    "#F5DBAB"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Translucent__13510__Light_Jade",
+   "line": "PLA Translucent",
+   "color": "Light Jade",
+   "code": "13510",
+   "hex": [
+    "#96D8AF"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Translucent__13610__Ice_Blue",
+   "line": "PLA Translucent",
+   "color": "Ice Blue",
+   "code": "13610",
+   "hex": [
+    "#B8CDE9"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Translucent__13611__Blue",
+   "line": "PLA Translucent",
+   "color": "Blue",
+   "code": "13611",
+   "hex": [
+    "#0047BB"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Translucent__13612__Teal",
+   "line": "PLA Translucent",
+   "color": "Teal",
+   "code": "13612",
+   "hex": [
+    "#009FA1"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Translucent__13710__Purple",
+   "line": "PLA Translucent",
+   "color": "Purple",
+   "code": "13710",
+   "hex": [
+    "#8344B0"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Translucent__13711__Lavender",
+   "line": "PLA Translucent",
+   "color": "Lavender",
+   "code": "13711",
+   "hex": [
+    "#B8ACD6"
+   ],
+   "metallic": 0,
+   "roughness": 0.15,
+   "translucent": true,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Wood__13106__White_Oak",
+   "line": "PLA Wood",
+   "color": "White Oak",
+   "code": "13106",
+   "hex": [
+    "#D6CCA3"
+   ],
+   "metallic": 0,
+   "roughness": 0.76,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Wood__13107__Black_Walnut",
+   "line": "PLA Wood",
+   "color": "Black Walnut",
+   "code": "13107",
+   "hex": [
+    "#4F3F24"
+   ],
+   "metallic": 0,
+   "roughness": 0.76,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Wood__13204__Rosewood",
+   "line": "PLA Wood",
+   "color": "Rosewood",
+   "code": "13204",
+   "hex": [
+    "#4C241C"
+   ],
+   "metallic": 0,
+   "roughness": 0.76,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Wood__13403__Ochre_Yellow",
+   "line": "PLA Wood",
+   "color": "Ochre Yellow",
+   "code": "13403",
+   "hex": [
+    "#C98935"
+   ],
+   "metallic": 0,
+   "roughness": 0.76,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Wood__13505__Classic_Birch",
+   "line": "PLA Wood",
+   "color": "Classic Birch",
+   "code": "13505",
+   "hex": [
+    "#918669"
+   ],
+   "metallic": 0,
+   "roughness": 0.76,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PLA_Wood__13801__Clay_Brown",
+   "line": "PLA Wood",
+   "color": "Clay Brown",
+   "code": "13801",
+   "hex": [
+    "#995F11"
+   ],
+   "metallic": 0,
+   "roughness": 0.76,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "PPA_CF__73100__Black",
+   "line": "PPA-CF",
+   "color": "Black",
+   "code": "73100",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PPS_CF__76100__Black",
+   "line": "PPS-CF",
+   "color": "Black",
+   "code": "76100",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.73,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "PVA__66400__Clear",
+   "line": "PVA",
+   "color": "Clear",
+   "code": "66400",
+   "hex": [
+    "#F0F1A8"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "Support_for_ABS__66100__White",
+   "line": "Support for ABS",
+   "color": "White",
+   "code": "66100",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "Support_for_PA_PET__65500__Green",
+   "line": "Support for PA/PET",
+   "color": "Green",
+   "code": "65500",
+   "hex": [
+    "#C0DF16"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "Support_for_PLA_New_Version__65104__White",
+   "line": "Support for PLA (New Version)",
+   "color": "White",
+   "code": "65104",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "Support_for_PLA_PETG__65102__Nature",
+   "line": "Support for PLA/PETG",
+   "color": "Nature",
+   "code": "65102",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "Support_for_PLA_PETG__65103__Black",
+   "line": "Support for PLA/PETG",
+   "color": "Black",
+   "code": "65103",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_75A_2_85mm__56100__Black",
+   "line": "TPU 75A (2.85mm)",
+   "color": "Black",
+   "code": "56100",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 2.85
+  },
+  {
+   "id": "TPU_75A_2_85mm__56200__Red",
+   "line": "TPU 75A (2.85mm)",
+   "color": "Red",
+   "code": "56200",
+   "hex": [
+    "#E4002B"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 2.85
+  },
+  {
+   "id": "TPU_75A_2_85mm__56300__Mandarin_Orange",
+   "line": "TPU 75A (2.85mm)",
+   "color": "Mandarin Orange",
+   "code": "56300",
+   "hex": [
+    "#FFA06A"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 2.85
+  },
+  {
+   "id": "TPU_75A_2_85mm__56400__Lemon_Yellow",
+   "line": "TPU 75A (2.85mm)",
+   "color": "Lemon Yellow",
+   "code": "56400",
+   "hex": [
+    "#FBDB65"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 2.85
+  },
+  {
+   "id": "TPU_75A_2_85mm__56401__Dark_Ivory",
+   "line": "TPU 75A (2.85mm)",
+   "color": "Dark Ivory",
+   "code": "56401",
+   "hex": [
+    "#F1E6B2"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 2.85
+  },
+  {
+   "id": "TPU_75A_2_85mm__56500__Dark_Green",
+   "line": "TPU 75A (2.85mm)",
+   "color": "Dark Green",
+   "code": "56500",
+   "hex": [
+    "#617354"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 2.85
+  },
+  {
+   "id": "TPU_75A_2_85mm__56501__Grass_Green",
+   "line": "TPU 75A (2.85mm)",
+   "color": "Grass Green",
+   "code": "56501",
+   "hex": [
+    "#7CCC6C"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 2.85
+  },
+  {
+   "id": "TPU_75A_2_85mm__56600__Cyan",
+   "line": "TPU 75A (2.85mm)",
+   "color": "Cyan",
+   "code": "56600",
+   "hex": [
+    "#00A3E1"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 2.85
+  },
+  {
+   "id": "TPU_75A_2_85mm__56700__Purple",
+   "line": "TPU 75A (2.85mm)",
+   "color": "Purple",
+   "code": "56700",
+   "hex": [
+    "#AD96DC"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 2.85
+  },
+  {
+   "id": "TPU_75A_2_85mm__56701__Pink",
+   "line": "TPU 75A (2.85mm)",
+   "color": "Pink",
+   "code": "56701",
+   "hex": [
+    "#FABBCB"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 2.85
+  },
+  {
+   "id": "TPU_85A__51107__Black",
+   "line": "TPU 85A",
+   "color": "Black",
+   "code": "51107",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_85A__51201__Rose_Beige_Flesh",
+   "line": "TPU 85A",
+   "color": "Rose Beige/Flesh",
+   "code": "51201",
+   "hex": [
+    "#F3CFB2"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_85A__51305__Neon_Orange",
+   "line": "TPU 85A",
+   "color": "Neon Orange",
+   "code": "51305",
+   "hex": [
+    "#F68B1B"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_85A__51500__Light_Cyan",
+   "line": "TPU 85A",
+   "color": "Light Cyan",
+   "code": "51500",
+   "hex": [
+    "#C3E2D6"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_85A__51501__Lime_Green",
+   "line": "TPU 85A",
+   "color": "Lime Green",
+   "code": "51501",
+   "hex": [
+    "#CDEA80"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_90A__51103__Black",
+   "line": "TPU 90A",
+   "color": "Black",
+   "code": "51103",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_90A__51105__White",
+   "line": "TPU 90A",
+   "color": "White",
+   "code": "51105",
+   "hex": [
+    "#FFFFEE"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_90A__51106__Quicksilver",
+   "line": "TPU 90A",
+   "color": "Quicksilver",
+   "code": "51106",
+   "hex": [
+    "#9EA2A2"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_90A__51601__Crystal_Blue",
+   "line": "TPU 90A",
+   "color": "Crystal Blue",
+   "code": "51601",
+   "hex": [
+    "#7EB4E1"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_90A__51700__Grape_Jelly",
+   "line": "TPU 90A",
+   "color": "Grape Jelly",
+   "code": "51700",
+   "hex": [
+    "#D6ABFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_90A__51800__Cocoa_Brown",
+   "line": "TPU 90A",
+   "color": "Cocoa Brown",
+   "code": "51800",
+   "hex": [
+    "#5C4738"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_90A__51900__Frozen",
+   "line": "TPU 90A",
+   "color": "Frozen",
+   "code": "51900",
+   "hex": [
+    "#FFFFFF",
+    "#40B6E4"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_90A__51901__Blaze",
+   "line": "TPU 90A",
+   "color": "Blaze",
+   "code": "51901",
+   "hex": [
+    "#F1AAA8",
+    "#D21B3C"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": true,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_95A_HF__51100__Black",
+   "line": "TPU 95A HF",
+   "color": "Black",
+   "code": "51100",
+   "hex": [
+    "#101820"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_95A_HF__51101__Gray",
+   "line": "TPU 95A HF",
+   "color": "Gray",
+   "code": "51101",
+   "hex": [
+    "#898D8D"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_95A_HF__51102__White",
+   "line": "TPU 95A HF",
+   "color": "White",
+   "code": "51102",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_95A_HF__51200__Red",
+   "line": "TPU 95A HF",
+   "color": "Red",
+   "code": "51200",
+   "hex": [
+    "#C8102E"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_95A_HF__51400__Yellow",
+   "line": "TPU 95A HF",
+   "color": "Yellow",
+   "code": "51400",
+   "hex": [
+    "#F3E600"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_95A_HF__51600__Blue",
+   "line": "TPU 95A HF",
+   "color": "Blue",
+   "code": "51600",
+   "hex": [
+    "#0072CE"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_for_AMS__53100__White",
+   "line": "TPU for AMS",
+   "color": "White",
+   "code": "53100",
+   "hex": [
+    "#FFFFFF"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_for_AMS__53101__Black",
+   "line": "TPU for AMS",
+   "color": "Black",
+   "code": "53101",
+   "hex": [
+    "#000000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_for_AMS__53102__Gray",
+   "line": "TPU for AMS",
+   "color": "Gray",
+   "code": "53102",
+   "hex": [
+    "#939393"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_for_AMS__53200__Red",
+   "line": "TPU for AMS",
+   "color": "Red",
+   "code": "53200",
+   "hex": [
+    "#ED0000"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_for_AMS__53400__Yellow",
+   "line": "TPU for AMS",
+   "color": "Yellow",
+   "code": "53400",
+   "hex": [
+    "#F9EF41"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_for_AMS__53500__Neon_Green",
+   "line": "TPU for AMS",
+   "color": "Neon Green",
+   "code": "53500",
+   "hex": [
+    "#90FF1A"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  },
+  {
+   "id": "TPU_for_AMS__53600__Blue",
+   "line": "TPU for AMS",
+   "color": "Blue",
+   "code": "53600",
+   "hex": [
+    "#5898DD"
+   ],
+   "metallic": 0,
+   "roughness": 0.36,
+   "translucent": false,
+   "textured": false,
+   "diameter": 1.75
+  }
+ ]
+}

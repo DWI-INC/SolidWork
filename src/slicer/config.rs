@@ -68,9 +68,14 @@ pub struct Printer {
     /// G-code coordinates have the origin in the bed centre (deltas)
     pub origin_center: bool,
     pub nozzle: f64,
+    /// what the nozzle is made of (brass wears out on carbon-filled filament)
+    pub nozzle_kind: NozzleKind,
     pub filament_diameter: f64,
     pub flavor: Flavor,
     pub plate: Plate,
+    /// the build plate model shown in the 3D view (file stem in assets/Build-Plates/Models,
+    /// empty = the plain surface of `plate`)
+    pub plate_model: String,
     pub direct_drive: bool,
     pub max_speed: f64,
     pub max_accel: f64,
@@ -146,6 +151,60 @@ impl Printer {
         }
     }
 }
+
+/// The nozzles there are models of in `assets/Nozzles`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash, Serialize, Deserialize)]
+pub enum NozzleKind {
+    #[default]
+    Brass,
+    HardenedSteel,
+    RubyTip,
+    ZodiacCrb,
+    ZodiacPro,
+}
+
+impl NozzleKind {
+    pub const ALL: [NozzleKind; 5] = [NozzleKind::Brass, NozzleKind::HardenedSteel, NozzleKind::RubyTip, NozzleKind::ZodiacCrb, NozzleKind::ZodiacPro];
+    pub fn name(&self) -> &'static str {
+        match self {
+            NozzleKind::Brass => "Messing (Standard)",
+            NozzleKind::HardenedSteel => "Gehärteter Stahl",
+            NozzleKind::RubyTip => "Rubin-Spitze",
+            NozzleKind::ZodiacCrb => "Zodiac CRB (Wolframkarbid)",
+            NozzleKind::ZodiacPro => "Zodiac PRO (Kupfer + Wolframkarbid)",
+        }
+    }
+    /// File stem of its model and picture in `assets/Nozzles`.
+    pub fn asset(&self) -> &'static str {
+        match self {
+            NozzleKind::Brass => "Standard_Brass_Nozzle",
+            NozzleKind::HardenedSteel => "Hardened_Steel_Nozzle",
+            NozzleKind::RubyTip => "Ruby_Tip_Nozzle",
+            NozzleKind::ZodiacCrb => "Zodiac_CRB_Nozzle",
+            NozzleKind::ZodiacPro => "Zodiac_PRO_Nozzle",
+        }
+    }
+    pub fn about(&self) -> &'static str {
+        match self {
+            NozzleKind::Brass => "Leitet Wärme sehr gut, ist aber weich: Kohle- und Glasfasern schleifen die Bohrung in wenigen Stunden aus.",
+            NozzleKind::HardenedSteel => "Verschleißfest für CF, GF und Leuchtfilament. Leitet Wärme schlechter: 5–10 °C mehr einstellen.",
+            NozzleKind::RubyTip => "Messingkörper mit Rubin-Einsatz an der Spitze: verschleißfest und trotzdem gute Wärmeleitung.",
+            NozzleKind::ZodiacCrb => "Durchgehend Wolframkarbid (Hartmetall): extrem verschleißfest, für Dauerbetrieb mit CF und GF.",
+            NozzleKind::ZodiacPro => "Kupferkörper mit Hartmetall-Spitze: verschleißfest bei hohem Volumenstrom.",
+        }
+    }
+    /// Survives abrasive (fibre-filled, glow-in-the-dark) filament.
+    pub fn wear_resistant(&self) -> bool {
+        !matches!(self, NozzleKind::Brass)
+    }
+    /// Whether this nozzle can print `f`.
+    pub fn fits(&self, f: &Filament) -> bool {
+        self.wear_resistant() || !f.abrasive()
+    }
+}
+
+/// The message shown when the nozzle cannot print the filament.
+pub const NOZZLE_MISMATCH: &str = "Deine Nozzle ist nicht mit dieser Filament art kompatibel";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Material {
@@ -253,6 +312,9 @@ pub struct Filament {
     /// auxiliary (side) part fan and exhaust fan of printers that have them, percent
     pub aux_fan: f64,
     pub exhaust_fan: f64,
+    /// the spool it is on (`assets/Filaments/catalog.json` id, empty = a plain spool in
+    /// `color`)
+    pub spool: String,
 }
 
 impl Default for Filament {
@@ -265,6 +327,33 @@ impl Filament {
     /// mm² cross section of the raw filament.
     pub fn area(&self) -> f64 {
         std::f64::consts::PI * (self.diameter / 2.0).powi(2)
+    }
+    /// Heading it is listed under (by kind, as on the shelf).
+    pub fn group(&self) -> &'static str {
+        let n = self.name.to_lowercase();
+        if n.contains("support") || n.contains("stütz") || self.material == Material::Pva || self.material == Material::Hips {
+            return "Stützmaterial";
+        }
+        match self.material {
+            Material::Pla | Material::PlaPlus | Material::PlaSilk | Material::PlaMatte | Material::PlaCf => "PLA",
+            Material::Petg | Material::PetgCf => "PETG / PET",
+            Material::Abs | Material::Asa => "ABS / ASA",
+            Material::Tpu => "TPU (flexibel)",
+            Material::Pa | Material::PaCf | Material::Pc | Material::Pp => "Technische Kunststoffe",
+            Material::Pva | Material::Hips => "Stützmaterial",
+        }
+    }
+    /// Product line of a catalogue filament ("Bambu Lab PLA Basic" → "PLA Basic").
+    pub fn line(&self) -> Option<&str> {
+        self.name.strip_prefix("Bambu Lab ")
+    }
+    /// Fibre-filled or glow-in-the-dark: wears a brass nozzle out.
+    pub fn abrasive(&self) -> bool {
+        if matches!(self.material, Material::PlaCf | Material::PetgCf | Material::PaCf) {
+            return true;
+        }
+        let n = format!(" {} ", self.name.to_lowercase().replace(['-', '_', '/'], " "));
+        [" cf ", " gf ", "carbon", "kohlefaser", "glasfaser", "glass fiber", "glow", "leucht", "metal fill", "metall"].iter().any(|k| n.contains(k))
     }
     pub fn hex(&self) -> String {
         format!("#{:02X}{:02X}{:02X}", self.color[0], self.color[1], self.color[2])
@@ -628,6 +717,10 @@ impl Settings {
 }
 
 impl Settings {
+    /// The nozzle in the printer cannot print the filament.
+    pub fn nozzle_mismatch(&self) -> bool {
+        !self.printer.nozzle_kind.fits(&self.filament)
+    }
     /// Problems that stop slicing; empty when the settings can be used.
     pub fn validate(&self) -> Vec<String> {
         let (p, f, q) = (&self.printer, &self.filament, &self.process);
@@ -691,5 +784,29 @@ impl Settings {
             e.push("Temperatur unrealistisch hoch.".into());
         }
         e
+    }
+}
+
+#[cfg(test)]
+mod nozzle_tests {
+    use super::*;
+    use crate::slicer::printers::filament_presets;
+
+    #[test]
+    fn abrasive_filament_needs_a_hard_nozzle() {
+        let fils = filament_presets();
+        let cf = fils.iter().find(|f| f.material == Material::PlaCf).unwrap();
+        let pla = fils.iter().find(|f| f.material == Material::Pla).unwrap();
+        assert!(cf.abrasive() && !pla.abrasive());
+        assert!(!NozzleKind::Brass.fits(cf) && NozzleKind::Brass.fits(pla));
+        for k in NozzleKind::ALL.iter().filter(|k| **k != NozzleKind::Brass) {
+            assert!(k.fits(cf) && k.fits(pla));
+        }
+        let mut s = Settings { filament: cf.clone(), ..Default::default() };
+        assert!(s.nozzle_mismatch());
+        s.printer.nozzle_kind = NozzleKind::RubyTip;
+        assert!(!s.nozzle_mismatch());
+        let glow = Filament { name: "Glow PLA".into(), ..pla.clone() };
+        assert!(glow.abrasive());
     }
 }

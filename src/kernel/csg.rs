@@ -125,6 +125,32 @@ impl CPolygon {
 }
 
 const COPLANAR: u8 = 0;
+thread_local! {
+    /// Splits still allowed on this thread (`with_split_budget`); u64::MAX = no limit.
+    static SPLIT_BUDGET: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+    static SPLIT_EXHAUSTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with at most `budget` polygon splits on this thread. Returns None when the budget
+/// ran out: badly conditioned input can make BSP operations split without end (and use all
+/// memory); with a budget they stop early instead and the caller refuses the operation.
+pub fn with_split_budget<T>(budget: u64, f: impl FnOnce() -> T) -> Option<T> {
+    let prev = SPLIT_BUDGET.with(|b| b.replace(budget));
+    let prev_ex = SPLIT_EXHAUSTED.with(|e| e.replace(false));
+    let out = f();
+    let exhausted = SPLIT_EXHAUSTED.with(|e| e.replace(prev_ex));
+    SPLIT_BUDGET.with(|b| b.set(prev));
+    (!exhausted).then_some(out)
+}
+
+fn exhausted() -> bool {
+    SPLIT_EXHAUSTED.with(|e| e.get())
+}
+
+/// Polygon count from which a BSP subtree is built on its own thread, and how many levels deep.
+const PAR_MIN: usize = 3000;
+const PAR_DEPTH: u32 = 4;
+
 const FRONT: u8 = 1;
 const BACK: u8 = 2;
 const SPANNING: u8 = 3;
@@ -169,6 +195,22 @@ fn split(plane: &CPlane, poly: CPolygon, cf: &mut Vec<CPolygon>, cb: &mut Vec<CP
         }
         FRONT => f.push(poly),
         BACK => b.push(poly),
+        _ if SPLIT_BUDGET.with(|bg| {
+            let left = bg.get();
+            if left == u64::MAX {
+                return false;
+            }
+            if left == 0 {
+                SPLIT_EXHAUSTED.with(|e| e.set(true));
+                return true;
+            }
+            bg.set(left - 1);
+            false
+        }) =>
+        {
+            // out of budget: stop cutting (the result is discarded by `with_split_budget`)
+            f.push(poly)
+        }
         _ => {
             let n = poly.v.len();
             let mut fv = Vec::with_capacity(n + 1);
@@ -215,15 +257,62 @@ pub struct Bsp {
 
 impl Bsp {
     pub fn new(polys: Vec<CPolygon>) -> Bsp {
+        // A large tree builds its front and back halves on separate threads. The tree is the
+        // same as the one `build` makes (each node splits the same list by the same plane);
+        // only the order of the nodes in the arena differs. Under a split budget the
+        // thread-local budget must see every split, so that case stays on this thread.
+        if polys.len() >= PAR_MIN && SPLIT_BUDGET.with(|b| b.get()) == u64::MAX {
+            return Self::new_par(polys, PAR_DEPTH);
+        }
         let mut b = Bsp { nodes: vec![Node::default()] };
         b.build(polys);
         b
     }
 
+    fn new_par(polys: Vec<CPolygon>, depth: u32) -> Bsp {
+        if depth == 0 || polys.len() < PAR_MIN {
+            let mut b = Bsp { nodes: vec![Node::default()] };
+            b.build(polys);
+            return b;
+        }
+        let pl = polys[0].plane;
+        let (mut f, mut b, mut cf, mut cb) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for p in polys {
+            split(&pl, p, &mut cf, &mut cb, &mut f, &mut b);
+        }
+        cf.extend(cb);
+        let mut root = Node { plane: Some(pl), front: None, back: None, polys: cf };
+        let (front, back) = std::thread::scope(|s| {
+            let front = (!f.is_empty()).then(|| s.spawn(move || Self::new_par(f, depth - 1)));
+            let back = (!b.is_empty()).then(|| Self::new_par(b, depth - 1));
+            (front.map(|h| h.join().expect("BSP worker")), back)
+        });
+        let mut nodes = vec![];
+        let mut graft = |sub: Bsp, nodes: &mut Vec<Node>| -> usize {
+            let off = nodes.len() + 1;
+            nodes.extend(sub.nodes.into_iter().map(|mut n| {
+                n.front = n.front.map(|i| i + off);
+                n.back = n.back.map(|i| i + off);
+                n
+            }));
+            off
+        };
+        if let Some(t) = front {
+            root.front = Some(graft(t, &mut nodes));
+        }
+        if let Some(t) = back {
+            root.back = Some(graft(t, &mut nodes));
+        }
+        let mut all = Vec::with_capacity(nodes.len() + 1);
+        all.push(root);
+        all.extend(nodes);
+        Bsp { nodes: all }
+    }
+
     pub fn build(&mut self, polys: Vec<CPolygon>) {
         let mut stack = vec![(0usize, polys)];
         while let Some((ni, ps)) = stack.pop() {
-            if ps.is_empty() {
+            if ps.is_empty() || exhausted() {
                 continue;
             }
             if self.nodes[ni].plane.is_none() {
@@ -279,6 +368,9 @@ impl Bsp {
         let mut result = Vec::new();
         let mut stack = vec![(0usize, polys)];
         while let Some((ni, ps)) = stack.pop() {
+            if exhausted() {
+                break;
+            }
             let node = &self.nodes[ni];
             let Some(pl) = node.plane else {
                 result.extend(ps);
@@ -483,6 +575,20 @@ fn clip_to_whole(t: &mut Bsp, other: &Bsp) {
     }
 }
 
+/// Runs `x` here and `y` on a worker when the solid is large enough to be worth a thread (and
+/// no split budget is counting on this thread); otherwise one after the other.
+fn par_pair<X: Send, Y: Send>(x: impl FnOnce() -> X + Send, y: impl FnOnce() -> Y + Send, size: usize) -> (X, Y) {
+    if size < PAR_MIN || SPLIT_BUDGET.with(|b| b.get()) != u64::MAX {
+        let rx = x();
+        return (rx, y());
+    }
+    std::thread::scope(|s| {
+        let h = s.spawn(y);
+        let rx = x();
+        (rx, h.join().expect("CSG worker"))
+    })
+}
+
 /// `subtract` for a small tool on a large solid (rounds, chamfers). The result is the same as
 /// `subtract`, but the solid's polygons are only cut where the tool is: the polygons away from
 /// the tool are kept whole, and the solid's BSP tree is used only to decide which parts of the
@@ -498,12 +604,19 @@ pub fn subtract_local(a: &[CPolygon], b: &[CPolygon]) -> Vec<CPolygon> {
     }
     let (near, mut out) = near_far(a, &bx);
     let bb = Bsp::new(b.to_vec());
+    // the solid's tree (on a worker while the solid's surface is clipped here)
+    let (kept, aa) = par_pair(
+        || clip_whole(&bb, near.into_iter().map(|p| p.flipped()).collect()),
+        || {
+            let mut aa = Bsp::new(a.to_vec());
+            aa.invert();
+            aa
+        },
+        a.len(),
+    );
     // the solid's surface outside the tool (clipped as the inverted solid, like `subtract`)
-    let kept = clip_whole(&bb, near.into_iter().map(|p| p.flipped()).collect());
     out.extend(kept.into_iter().map(|p| p.flipped()));
     // the tool's surface inside the solid, decided by the whole solid's tree
-    let mut aa = Bsp::new(a.to_vec());
-    aa.invert();
     let mut bt = bb;
     clip_to_whole(&mut bt, &aa);
     bt.invert();
@@ -527,8 +640,8 @@ pub fn union_local(a: &[CPolygon], b: &[CPolygon]) -> Vec<CPolygon> {
     }
     let (near, mut out) = near_far(a, &bx);
     let bb = Bsp::new(b.to_vec());
-    out.extend(clip_whole(&bb, near));
-    let aa = Bsp::new(a.to_vec());
+    let (kept, aa) = par_pair(|| clip_whole(&bb, near), || Bsp::new(a.to_vec()), a.len());
+    out.extend(kept);
     let mut bt = bb;
     clip_to_whole(&mut bt, &aa);
     bt.invert();

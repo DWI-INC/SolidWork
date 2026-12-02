@@ -1,4 +1,4 @@
-//! CNC (Werkzeuge ▸ Manufacture ▸ CNC): machine, material and tools, toolpaths computed in
+//! CNC (Werkzeuge ▸ Fertigung ▸ CNC): machine, material and tools, toolpaths computed in
 //! the background, the material removal played back with the spinning cutter, the crash
 //! check report, and the NC export — which stays locked until the check is clean.
 

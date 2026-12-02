@@ -1312,7 +1312,6 @@ impl App {
             ui.push_id("assembler_ribbon", |ui| self.assembler_ribbon(ui));
             return;
         }
-        self.assembler_group(ui);
         group(ui, "Untersuchen", |ui| {
             if large(ui, Icon::Bom, "Stück-\nliste", true, self.asm.as_ref().map(|a| a.show_bom).unwrap_or(false)).clicked() {
                 if let Some(a) = &mut self.asm {
@@ -1331,6 +1330,7 @@ impl App {
                 self.windows.about = !self.windows.about;
             }
         });
+        // Fertigung sits at the right end of the tab
         self.manufacture_group(ui);
     }
 
@@ -1858,8 +1858,12 @@ impl App {
                     if d.idea {
                         self.new_idea(&name);
                     } else if d.assembly {
+                        self.trail(format!("new assembly {}", name));
+                        self.remember_in_session();
                         self.new_assembly(&name);
                     } else {
+                        self.trail(format!("new part {}", name));
+                        self.remember_in_session();
                         self.new_part_named(&name);
                     }
                 }

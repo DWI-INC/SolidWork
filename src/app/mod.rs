@@ -25,7 +25,10 @@ pub mod edgeloop;
 pub mod export;
 pub mod featuretab;
 pub mod gdt;
+pub mod flex;
+pub mod fscache;
 pub mod gizmo;
+pub mod home;
 pub mod gfxbar;
 pub mod icons;
 pub mod idea;
@@ -34,9 +37,13 @@ pub mod minibar;
 pub mod modelcmds;
 pub mod modelgrid;
 pub mod navigator;
+pub mod nozzle_swap;
+pub mod filament_swap;
 pub mod pick;
 pub mod print3d;
 pub mod print_gl;
+pub mod print_models;
+pub mod settings;
 pub mod publish;
 pub mod render;
 pub mod ribbon;
@@ -253,6 +260,22 @@ pub struct PreviewJob {
     queued: Option<PreviewReq>,
 }
 
+/// A part file being opened on a worker thread: reading and regenerating a large part takes
+/// seconds, and the window keeps responding meanwhile (`App::async_preview`).
+pub struct OpenJob {
+    pub path: PathBuf,
+    pub started: std::time::Instant,
+    rx: std::sync::mpsc::Receiver<Opened>,
+}
+
+/// What an `OpenJob` worker read.
+pub enum Opened {
+    /// a SolidWork part, regenerated
+    Part(Result<(ModelData, regen::Cache, RegenResult), String>),
+    /// a STEP, STL or OBJ file (`App::read_neutral`)
+    Neutral(Result<(ImportDef, String, String), String>),
+}
+
 /// What a preview regenerates: the feature after the snapshot, or all features from scratch.
 pub struct PreviewReq {
     data: Option<ModelData>,
@@ -269,8 +292,18 @@ impl PreviewReq {
     }
 }
 
+/// The Löschen question while it is open; `all` arrives from the worker that finds the children.
+pub struct DeleteAsk {
+    pub ids: Vec<u64>,
+    pub all: Option<Vec<u64>>,
+    pub rx: Option<std::sync::mpsc::Receiver<Vec<u64>>>,
+}
+
 pub struct App {
+    pub delete_ask: Option<DeleteAsk>,
     brand_icon: Option<egui::TextureHandle>,
+    /// the window title last sent to the OS (`set_title`)
+    pub(crate) window_title: String,
     pub idea: Option<idea::IdeaSession>,
     pub data: ModelData,
     pub result: RegenResult,
@@ -282,6 +315,8 @@ pub struct App {
     /// long (the window stays responsive on large parts); off by default (tests, scripting)
     pub async_preview: bool,
     pub preview_job: Option<PreviewJob>,
+    /// the part file being opened in the background, if any
+    pub open_job: Option<OpenJob>,
     /// the feature `preview` was made for by the worker
     pub preview_of: Option<u64>,
     /// highlight triangles of the selected and the preselected faces: (generation, faces, data)
@@ -381,7 +416,9 @@ impl App {
         let data = ModelData::new_part("PRT0001");
         let result = regen::run(&data);
         let mut app = App {
+            delete_ask: None,
             brand_icon: None,
+            window_title: String::new(),
             data,
             result,
             context: None,
@@ -389,6 +426,7 @@ impl App {
             context_snap: None,
             async_preview: false,
             preview_job: None,
+            open_job: None,
             preview_of: None,
             hl_cache: [None, None],
             regen_cache: regen::Cache::default(),
@@ -499,6 +537,15 @@ impl App {
         self.messages.push(Message { text: text.into(), kind, failed: None });
         if self.messages.len() > 300 {
             self.messages.drain(0..100);
+        }
+    }
+
+    /// Sets the window title. Only a change is sent: every viewport command makes egui paint
+    /// another frame, so sending it each frame kept the window repainting nonstop while idle.
+    pub fn set_title(&mut self, ctx: &egui::Context, title: String) {
+        if self.window_title != title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.window_title = title;
         }
     }
 
@@ -668,6 +715,11 @@ impl App {
             return;
         }
         self.result = self.regen_cache.run(&self.data);
+        self.after_regenerate(announce);
+    }
+
+    /// Messages, selection and editor context after `self.result` was replaced.
+    fn after_regenerate(&mut self, announce: bool) {
         let failing: HashSet<u64> = self.result.errors.keys().copied().collect();
         self.messages.retain(|m| m.failed.is_none_or(|id| failing.contains(&id)));
         if self.editor.is_some() {
@@ -702,6 +754,7 @@ impl App {
 
     /// The part on screen is now what is on disk.
     pub fn mark_saved(&mut self) {
+        fscache::invalidate();
         self.dirty = false;
         self.saved = Some(self.data.clone());
     }
@@ -1167,6 +1220,8 @@ impl App {
             FeatureKind::DatumPlane(d) if d.reference.is_none() => Some(PickTarget::Plane),
             FeatureKind::DatumAxis(d) if d.kind == AxisKind::TwoPlanes && d.p1.is_none() => Some(PickTarget::Plane),
             FeatureKind::Mirror(d) if d.plane.is_none() => Some(PickTarget::Plane),
+            FeatureKind::Flex(d) if d.faces.is_empty() => Some(PickTarget::Faces),
+            FeatureKind::Flex(d) if matches!(d.op, FlexOp::Replace | FlexOp::Mirror) && d.target.is_none() => Some(PickTarget::Plane),
             FeatureKind::Thread(d) if d.face.is_none() => Some(PickTarget::Surface),
             FeatureKind::Curve(d) if d.points.len() < 2 => Some(PickTarget::Points),
             _ => None,
@@ -1409,6 +1464,10 @@ impl App {
         let plane = self.plane_ref(&[item]);
         let edge = self.edge_ref(item);
         let face = self.face_ref(item);
+        let any_face = match item {
+            Pick::Face(f) if f < self.displayed().topo.faces.len() => Some(crate::model::flex::face_ref(&self.displayed().topo, f)),
+            _ => None,
+        };
         let owner = self.owner(item);
         let frame_of_face = plane.and_then(|p| self.displayed().frame_for(&p));
         let thread = if let (PickTarget::Surface, Pick::Face(f)) = (target, item) { self.thread_init(f) } else { None };
@@ -1491,6 +1550,10 @@ impl App {
                     d.plane = Some(p);
                     done = true;
                 }
+                (FeatureKind::Flex(d), Some(p), _) => {
+                    d.target = Some(p);
+                    done = true;
+                }
                 (FeatureKind::Draft(d), Some(p), _) => {
                     d.hinge = Some(p);
                     done = true;
@@ -1552,6 +1615,18 @@ impl App {
                     }
                 }
                 None => warn = Some("Eine Kante wählen."),
+            },
+            PickTarget::Faces if matches!(ed.feature.kind, FeatureKind::Flex(_)) => match any_face {
+                Some(fr) => {
+                    if let FeatureKind::Flex(d) = &mut ed.feature.kind {
+                        if let Some(i) = d.faces.iter().position(|f| (f.point - fr.point).length() < 1e-6 && f.normal.dot(fr.normal) > 0.999) {
+                            d.faces.remove(i);
+                        } else {
+                            d.faces.push(fr);
+                        }
+                    }
+                }
+                None => warn = Some("Eine Fläche wählen."),
             },
             PickTarget::Faces => match face {
                 Some(fr) => {
@@ -2083,57 +2158,100 @@ impl App {
     /// them): direct datum references, and also faces and edges they create, found by
     /// regenerating without them.
     pub fn delete_set(&mut self, ids: &[u64]) -> Vec<u64> {
-        let mut all: Vec<u64> = ids.iter().copied().filter(|id| ![FRONT_ID, TOP_ID, RIGHT_ID, CSYS_ID].contains(id) || self.data.features.len() > 4).collect();
-        if all.is_empty() || self.in_asm() {
-            return all;
+        if self.in_asm() {
+            return ids.to_vec();
         }
         let failing_before: HashSet<u64> = self.result.errors.keys().copied().collect();
-        loop {
-            loop {
-                let extra: Vec<u64> = self.data.features.iter().filter(|f| !all.contains(&f.id) && f.kind.references().iter().any(|r| all.contains(r))).map(|f| f.id).collect();
-                if extra.is_empty() {
-                    break;
-                }
-                all.extend(extra);
-            }
-            // a sketch on a face of a deleted feature, a round on its edges …: they fail without it
-            let mut trial = self.data.clone();
-            trial.features.retain(|f| !all.contains(&f.id));
-            trial.insert_index = trial.insert_index.map(|i| i.min(trial.features.len()));
-            let res = regen::run(&trial);
-            let extra: Vec<u64> = trial.features.iter().filter(|f| !f.suppressed && res.errors.contains_key(&f.id) && !failing_before.contains(&f.id)).map(|f| f.id).collect();
-            if extra.is_empty() {
-                break;
-            }
-            all.extend(extra);
-        }
-        all
+        delete_closure(&self.data, ids, &failing_before)
     }
 
     /// Delete from the UI: like Creo, asks first and names the child features that go too.
+    /// The question is SolidWork's own dialog (the window keeps working), and the child
+    /// features are found on a worker thread so the window never freezes.
     pub fn ask_delete_features(&mut self, ids: &[u64]) {
-        let all = self.delete_set(ids);
-        if all.is_empty() {
+        if ids.is_empty() || self.busy() {
             return;
         }
-        let name = |id: &u64| self.data.feature(*id).map(|f| f.name.clone()).unwrap_or_default();
-        let picked: Vec<String> = all.iter().filter(|id| ids.contains(id)).map(name).collect();
-        let children: Vec<String> = all.iter().filter(|id| !ids.contains(id)).map(name).collect();
-        let mut text = format!("{} löschen?", picked.join(", "));
-        if !children.is_empty() {
-            let shown: Vec<String> = children.iter().take(12).cloned().collect();
-            let more = if children.len() > shown.len() { format!(" und {} weitere", children.len() - shown.len()) } else { String::new() };
-            text += &format!("\n\nDabei werden auch {} abhängige Kind-KE(s) gelöscht: {}{}.", children.len(), shown.join(", "), more);
+        let ids = ids.to_vec();
+        if self.in_asm() {
+            self.delete_ask = Some(DeleteAsk { all: Some(ids.clone()), ids, rx: None });
+            return;
         }
-        let (del, cancel) = ("Löschen".to_string(), "Abbrechen".to_string());
-        let r = rfd::MessageDialog::new()
-            .set_title("Löschen")
-            .set_description(text)
-            .set_level(rfd::MessageLevel::Warning)
-            .set_buttons(rfd::MessageButtons::OkCancelCustom(del.clone(), cancel))
-            .show();
-        if matches!(r, rfd::MessageDialogResult::Custom(ref c) if *c == del) || r == rfd::MessageDialogResult::Ok {
-            self.delete_resolved(ids.len(), all);
+        let data = self.data.clone();
+        let failing: HashSet<u64> = self.result.errors.keys().copied().collect();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let job = ids.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(delete_closure(&data, &job, &failing));
+        });
+        self.delete_ask = Some(DeleteAsk { ids, all: None, rx: Some(rx) });
+    }
+
+    /// The Löschen dialog of `ask_delete_features`.
+    pub fn delete_dialog(&mut self, ctx: &eframe::egui::Context) {
+        use eframe::egui::{self, RichText};
+        let Some(mut d) = self.delete_ask.take() else { return };
+        if d.all.is_none() {
+            match d.rx.as_ref().map(|r| r.try_recv()) {
+                Some(Ok(all)) => d.all = Some(all),
+                Some(Err(std::sync::mpsc::TryRecvError::Empty)) => ctx.request_repaint_after(std::time::Duration::from_millis(60)),
+                _ => d.all = Some(d.ids.clone()),
+            }
+        }
+        // the model changed underneath (undo, another file): the question is void
+        if d.ids.iter().any(|id| self.data.feature(*id).is_none() && !self.in_asm()) {
+            return;
+        }
+        let name = |id: &u64| self.data.feature(*id).map(|f| f.name.clone()).or_else(|| self.component(*id).map(|c| c.part.to_uppercase())).unwrap_or_default();
+        let picked: Vec<String> = d.ids.iter().map(name).collect();
+        let children: Vec<String> = d.all.as_ref().map(|a| a.iter().filter(|id| !d.ids.contains(id)).map(name).collect()).unwrap_or_default();
+        let ready = d.all.is_some();
+        let (mut ok, mut cancel) = (false, false);
+        let open = dlgkit::cwin_top(ctx, "delete_ask", "Löschen", false, eframe::egui::pos2(520.0, 240.0), 420.0, |ui| {
+            dlgkit::pad(ui, 14.0, |ui| {
+                ui.label(RichText::new(format!("⚠  {} löschen?", picked.join(", "))).size(14.0).strong());
+                ui.add_space(4.0);
+                if !ready {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Abhängige KEs werden geprüft …");
+                    });
+                } else if !children.is_empty() {
+                    let shown: Vec<String> = children.iter().take(12).cloned().collect();
+                    let more = if children.len() > shown.len() { format!(" und {} weitere", children.len() - shown.len()) } else { String::new() };
+                    ui.label(format!("Dabei werden auch {} abhängige Kind-KE(s) gelöscht: {}{}.", children.len(), shown.join(", "), more));
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if dlgkit::btn(ui, "Abbrechen", 100.0, 0) {
+                            cancel = true;
+                        }
+                        if dlgkit::btn(ui, "Löschen", 100.0, if ready { 1 } else { 2 }) {
+                            ok = true;
+                        }
+                    });
+                });
+            });
+        });
+        let keys = !ctx.wants_keyboard_input();
+        if keys && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            cancel = true;
+        }
+        if keys && ready && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+            ok = true;
+        }
+        if ok && ready {
+            let all = d.all.take().unwrap_or_default();
+            if self.in_asm() {
+                self.delete_features(&d.ids);
+            } else {
+                self.delete_resolved(d.ids.len(), all);
+            }
+            return;
+        }
+        if open && !cancel {
+            self.delete_ask = Some(d);
         }
     }
 
@@ -2295,6 +2413,11 @@ impl App {
     }
 
     pub fn load(&mut self, p: PathBuf) {
+        self.trail(format!("open {}", p.display()));
+        if !self.creo.home {
+            self.remember_in_session();
+        }
+        self.session_opened(&p);
         if p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("prti")) {
             self.load_idea(p);
             return;
@@ -2302,6 +2425,12 @@ impl App {
         let name = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         if creo::is_creo_file(&name) {
             self.show_creo_file(&p);
+            return;
+        }
+        let neutral = creo::is_neutral_file(&name) && !drawimport::is_drawing2d(&name);
+        let part = !drawimport::is_drawing2d(&name) && !creo::is_neutral_file(&name) && !p.extension().is_some_and(|e| e == "pfasm" || e == "pfdrw");
+        if (part || neutral) && self.async_preview {
+            self.start_open_job(p, neutral);
             return;
         }
         self.leave_home();
@@ -2321,31 +2450,101 @@ impl App {
             self.load_drawing(p);
             return;
         }
-        match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str::<ModelData>(&s).map_err(|e| e.to_string())) {
+        match Self::read_part(&p) {
             Ok(d) => {
-                self.idea = None;
-                self.editor = None;
-                self.sketch = None;
-                self.asm = None;
-                self.drw = None;
-                self.selection.clear();
-                self.tree_selection.clear();
-                self.undo.clear();
-                self.redo.clear();
-                self.tab = Tab::Model;
-                let n = d.features.len();
-                self.data = d;
-                self.path = Some(p.clone());
-                self.regenerate(false);
-                self.mark_saved();
-                self.fit_pending = true;
-                self.say(format!("{} geöffnet ({} KEs).", p.display(), n), MsgKind::Success);
-                self.add_recent(&p);
-                if let Some(dir) = p.parent() {
-                    self.browser_dir = dir.to_path_buf();
-                }
+                let mut cache = regen::Cache::default();
+                let result = cache.run(&d);
+                self.finish_open(p, d, cache, result);
             }
             Err(e) => self.say(format!("Datei konnte nicht geöffnet werden: {}", e), MsgKind::Error),
+        }
+    }
+
+    fn read_part(p: &std::path::Path) -> Result<ModelData, String> {
+        std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str::<ModelData>(&s).map_err(|e| e.to_string()))
+    }
+
+    /// Reads and regenerates the part on a worker; a part ready within a few frames opens at
+    /// once, a larger one shows progress while the window keeps working (`poll_open`).
+    fn start_open_job(&mut self, p: PathBuf, neutral: bool) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = p.clone();
+        std::thread::spawn(move || {
+            let job = if neutral {
+                Opened::Neutral(Self::read_neutral(&path))
+            } else {
+                Opened::Part(Self::read_part(&path).map(|d| {
+                    let mut cache = regen::Cache::default();
+                    let result = cache.run(&d);
+                    (d, cache, result)
+                }))
+            };
+            let _ = tx.send(job);
+        });
+        // a newer open replaces one still running (its result is dropped)
+        self.open_job = Some(OpenJob { path: p, started: std::time::Instant::now(), rx });
+        if let Some(job) = &self.open_job {
+            if let Ok(r) = job.rx.recv_timeout(std::time::Duration::from_millis(50)) {
+                let job = self.open_job.take().unwrap();
+                self.open_done(job.path, r);
+            }
+        }
+    }
+
+    /// Takes the finished background open (called every frame).
+    pub fn poll_open(&mut self, ctx: &eframe::egui::Context) {
+        let Some(job) = &self.open_job else { return };
+        let r = match job.rx.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(30));
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Opened::Part(Err("Der Lesevorgang wurde abgebrochen.".into())),
+        };
+        let job = self.open_job.take().unwrap();
+        self.open_done(job.path, r);
+        ctx.request_repaint();
+    }
+
+    fn open_done(&mut self, p: PathBuf, r: Opened) {
+        match r {
+            Opened::Part(Ok((d, cache, result))) => {
+                self.leave_home();
+                self.finish_open(p, d, cache, result);
+            }
+            Opened::Part(Err(e)) => self.say(format!("Datei konnte nicht geöffnet werden: {}", e), MsgKind::Error),
+            Opened::Neutral(r) => {
+                self.leave_home();
+                self.open_neutral_read(&p, r);
+            }
+        }
+    }
+
+    /// Shows the part read from `p`, already regenerated into `result`.
+    fn finish_open(&mut self, p: PathBuf, d: ModelData, cache: regen::Cache, result: RegenResult) {
+        self.idea = None;
+        self.editor = None;
+        self.sketch = None;
+        self.asm = None;
+        self.drw = None;
+        self.selection.clear();
+        self.tree_selection.clear();
+        self.undo.clear();
+        self.redo.clear();
+        self.tab = Tab::Model;
+        let n = d.features.len();
+        self.data = d;
+        self.path = Some(p.clone());
+        self.regen_cache = cache;
+        self.result = result;
+        self.after_regenerate(false);
+        self.mark_saved();
+        self.fit_pending = true;
+        self.say(format!("{} geöffnet ({} KEs).", p.display(), n), MsgKind::Success);
+        self.add_recent(&p);
+        if let Some(dir) = p.parent() {
+            self.browser_dir = dir.to_path_buf();
         }
     }
 
@@ -2582,4 +2781,32 @@ pub fn projected_refs_named(frame: &Frame, r: &RegenResult) -> Vec<(String, [V2;
         out.push((plane_ref_name(r, p), [p0 - dd * 50.0, p0 + dd * 50.0]));
     }
     out
+}
+
+/// The features `ids` and every feature that would fail without them (worker-thread safe).
+pub fn delete_closure(data: &ModelData, ids: &[u64], failing_before: &HashSet<u64>) -> Vec<u64> {
+    let mut all: Vec<u64> = ids.iter().copied().filter(|id| ![FRONT_ID, TOP_ID, RIGHT_ID, CSYS_ID].contains(id) || data.features.len() > 4).collect();
+    if all.is_empty() {
+        return all;
+    }
+    loop {
+        loop {
+            let extra: Vec<u64> = data.features.iter().filter(|f| !all.contains(&f.id) && f.kind.references().iter().any(|r| all.contains(r))).map(|f| f.id).collect();
+            if extra.is_empty() {
+                break;
+            }
+            all.extend(extra);
+        }
+        // a sketch on a face of a deleted feature, a round on its edges …: they fail without it
+        let mut trial = data.clone();
+        trial.features.retain(|f| !all.contains(&f.id));
+        trial.insert_index = trial.insert_index.map(|i| i.min(trial.features.len()));
+        let res = regen::run(&trial);
+        let extra: Vec<u64> = trial.features.iter().filter(|f| !f.suppressed && res.errors.contains_key(&f.id) && !failing_before.contains(&f.id)).map(|f| f.id).collect();
+        if extra.is_empty() {
+            break;
+        }
+        all.extend(extra);
+    }
+    all
 }

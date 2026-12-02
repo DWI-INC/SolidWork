@@ -8,7 +8,7 @@ use super::mold::{cooling_time, MoldMaterial};
 use crate::kernel::math::*;
 use crate::kernel::topology::Topology;
 use crate::model::sim::StudyKind;
-use crate::sim::mesh::{Grid, Mesh};
+use crate::sim::voxel8::mesh::{Grid, Mesh};
 use crate::sim::run::{build_surface, fmt, Field, Shared, SimOutput};
 use std::cmp::Ordering as CmpOrd;
 use std::collections::BinaryHeap;
@@ -331,7 +331,7 @@ pub fn run(inp: &FillInput, sh: &Shared) -> Result<FillResult, String> {
     }
     // ---- surface sampling
     set(0.75, "Ergebnisse aufbereiten");
-    let (surface, face_n) = build_surface(topo, hmin);
+    let (surface, face_n, _, _) = build_surface(topo, hmin);
     let pick = |p: [f32; 3], n: V3| -> Option<usize> {
         let p = V3::new(p[0] as f64, p[1] as f64, p[2] as f64);
         let probe = p - n * (hmin * 0.5);
@@ -487,7 +487,7 @@ pub fn run(inp: &FillInput, sh: &Shared) -> Result<FillResult, String> {
             .iter()
             .map(|&c| {
                 let p = gg.center(c);
-                vec![p.x as f32, p.y as f32, p.z as f32, tfill[c], pressure[c] as f32, thick[c] as f32]
+                vec![p.x, p.y, p.z, tfill[c] as f64, pressure[c], thick[c]]
             })
             .collect(),
     );

@@ -71,6 +71,7 @@ pub struct SimUi {
     pub perf_open: bool,
     pub report_open: bool,
     pub settings_open: bool,
+    world_draft: Option<Study>,
     pub edit: Option<ItemEdit>,
     pub sel_item: Option<u64>,
     buffers: Option<(u64, Arc<ModelBuffers>)>,
@@ -105,6 +106,7 @@ impl Default for SimUi {
             perf_open: false,
             report_open: false,
             settings_open: false,
+            world_draft: None,
             edit: None,
             sel_item: None,
             buffers: None,
@@ -237,12 +239,66 @@ fn item_icon(k: ItemKind) -> Icon {
     }
 }
 
+fn world_settings(ui: &mut egui::Ui, e: &mut Environment) {
+    fn row(ui: &mut egui::Ui, label: &str, value: &mut f64, unit: &str, range: std::ops::RangeInclusive<f64>, step: f64) {
+        ui.label(label);
+        ui.add(egui::DragValue::new(value).speed(step).range(range).suffix(unit));
+        ui.end_row();
+    }
+    egui::CollapsingHeader::new("Standort und Luft").default_open(true).show(ui, |ui| {
+        egui::Grid::new("world_air").num_columns(2).show(ui, |ui| {
+            row(ui, "Breitengrad (Nord +)", &mut e.latitude_deg, "°", -90.0..=90.0, 0.1);
+            row(ui, "Längengrad (Ost +)", &mut e.longitude_deg, "°", -180.0..=180.0, 0.1);
+            row(ui, "Standorthöhe", &mut e.elevation_m, " m", -500.0..=11000.0, 5.0);
+            row(ui, "Lufttemperatur", &mut e.air_c, " °C", -60.0..=60.0, 0.2);
+            row(ui, "Relative Luftfeuchte", &mut e.humidity_pct, " %", 0.0..=100.0, 0.5);
+            ui.label("Druckangabe");
+            ui.checkbox(&mut e.sea_level_pressure, "Auf Meereshöhe reduziert");
+            ui.end_row();
+            row(ui, if e.sea_level_pressure { "Druck auf Meereshöhe" } else { "Gemessener Ortsdruck" }, &mut e.pressure_hpa, " hPa", 100.0..=1200.0, 0.5);
+            row(ui, "Spannungsfreier Bezugsdruck", &mut e.reference_pressure_hpa, " hPa", 0.0..=1200.0, 0.5);
+            for (i, label) in ["Wind +X (Ost)", "Wind +Y (aufwärts)", "Wind +Z (Süd)"].iter().enumerate() {
+                row(ui, label, &mut e.wind_m_s[i], " m/s", -100.0..=100.0, 0.1);
+            }
+        });
+    });
+    ui.collapsing("Sonne und Wärmeaustausch", |ui| {
+        egui::Grid::new("world_sun").num_columns(2).show(ui, |ui| {
+            row(ui, "Direkte Normalstrahlung", &mut e.solar_w_m2, " W/m²", 0.0..=1500.0, 5.0);
+            ui.label("Tag im Jahr");
+            ui.add(egui::DragValue::new(&mut e.day_of_year).range(1..=365));
+            ui.end_row();
+            row(ui, "Tageszeit (UTC)", &mut e.utc_hour, " h", 0.0..=24.0, 0.1);
+            row(ui, "Solarer Absorptionsgrad", &mut e.absorptivity, "", 0.0..=1.0, 0.01);
+            row(ui, "Emissionsgrad", &mut e.emissivity, "", 0.0..=1.0, 0.01);
+            ui.label("Strahlungsumgebung");
+            let mut track = e.radiant_c.is_none();
+            if ui.checkbox(&mut track, "Wie Lufttemperatur").changed() {
+                e.radiant_c = (!track).then_some(e.air_c)
+            }
+            ui.end_row();
+            if let Some(t) = &mut e.radiant_c {
+                row(ui, "Strahlungstemperatur", t, " °C", -100.0..=200.0, 0.5)
+            }
+            row(ui, "Wärmeübergang bei Windstille", &mut e.still_air_h, " W/(m²·K)", 0.0..=1000.0, 0.1);
+        });
+    });
+    ui.collapsing("Regen", |ui| {
+        egui::Grid::new("world_rain").num_columns(2).show(ui, |ui| {
+            row(ui, "Niederschlagsrate", &mut e.rain_mm_h, " mm/h", 0.0..=1000.0, 0.5);
+            row(ui, "Wassertemperatur", &mut e.rain_c, " °C", 0.0..=60.0, 0.2);
+            row(ui, "Fallgeschwindigkeit", &mut e.drop_speed_m_s, " m/s", 0.1..=15.0, 0.1);
+        });
+    });
+}
+
 fn study_icon(k: StudyKind) -> Icon {
     match k {
         StudyKind::Structural => Icon::StudyStruct,
         StudyKind::Thermal => Icon::StudyThermal,
         StudyKind::Modal => Icon::StudyModal,
         StudyKind::Fluid => Icon::StudyFluid,
+        StudyKind::RealWorld => Icon::Globe,
     }
 }
 
@@ -305,6 +361,11 @@ impl App {
         }
         self.sim.error = None;
         self.sim.viewing_saved = false;
+        if study.kind == StudyKind::RealWorld && self.sim.out_key != key {
+            self.sim.out = None;
+            self.sim.buffers = None;
+            self.sim.probes.clear();
+        }
         let shared = run::spawn(SimInput { topo: self.result.topo.clone(), study, fidelity: self.sim.fidelity });
         self.sim.job = Some(Job { shared, key, started: std::time::Instant::now() });
     }
@@ -411,9 +472,11 @@ impl App {
             d.sim_active = d.sims.len() - 1;
         });
         self.sim_reset_view();
+        self.sim.settings_open = kind == StudyKind::RealWorld;
     }
 
     pub(in crate::app) fn sim_reset_view(&mut self) {
+        self.sim.world_draft = None;
         if let Some(j) = self.sim.job.take() {
             j.shared.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         }
@@ -452,6 +515,9 @@ impl App {
 
     pub fn sim_new_item(&mut self, kind: ItemKind) {
         let Some(st) = self.sim_study() else { return };
+        if st.kind == StudyKind::RealWorld && !kind.fits(st.kind, true) {
+            return;
+        }
         let mut it = SimItem::new(st.next_item.max(1), st.item_name(kind), kind);
         if kind.needs_faces() {
             // object-action: faces selected beforehand become the references
@@ -658,8 +724,8 @@ impl App {
         let s = &out.surface;
         let ds = set.and_then(|k| out.disps.get(k));
         // stream lines in the colours of the speed legend
-        if !out.lines.is_empty() {
-            let vmax = out.fields.first().map(|f| f.max).unwrap_or(1.0).max(1e-9);
+        if !out.lines.is_empty() && (out.kind != StudyKind::RealWorld || field.unit == "m/s" || field.unit == "Pa") {
+            let vmax = out.fields.iter().find(|f| f.unit == "m/s").map(|f| f.max).unwrap_or(1.0).max(1e-9);
             for l in &out.lines {
                 for w in l.windows(2) {
                     let c = ramp((w[0].1 + w[1].1) * 0.5 / vmax);
@@ -1025,7 +1091,7 @@ impl App {
         let study = self.sim_study().cloned();
         let kind = study.as_ref().map(|s| s.kind);
         let has = study.is_some() && ready && self.sim.edit.is_none();
-        let thermal = study.as_ref().is_some_and(|s| s.include_thermal);
+        let thermal = study.as_ref().is_some_and(|s| s.include_thermal || s.kind == StudyKind::RealWorld);
         // without a study the commands stay available: the first one creates a structural study
         let can = ready && self.sim.edit.is_none();
 
@@ -1109,6 +1175,12 @@ impl App {
         };
         let mut contact = false;
         group(ui, "Setup", |ui| {
+            if kind == Some(StudyKind::RealWorld) {
+                if large(ui, Icon::Globe, "Umgebung", can, false).clicked() {
+                    self.sim.settings_open = true;
+                }
+                return;
+            }
             contact = large(ui, Icon::Contact, "Kontakt", can, false).on_hover_text("Kontakte gibt es zwischen den Komponenten einer Baugruppe.").clicked();
         });
         if contact {
@@ -1158,7 +1230,14 @@ impl App {
                         {
                             add.set(Some(ItemKind::Symmetry));
                         }
-                        th_btn = Some(tiny(ui, Icon::Temperature, "Thermische Objekte (über Studie ▾ einschließen)", fits(ItemKind::Temperature), false, true));
+                        th_btn = Some(tiny(
+                            ui,
+                            Icon::Temperature,
+                            if kind == Some(StudyKind::RealWorld) { "Thermische Objekte" } else { "Thermische Objekte (über Studie ▾ einschließen)" },
+                            fits(ItemKind::Temperature),
+                            false,
+                            true,
+                        ));
                     });
                     if let Some(b) = &th_btn {
                         drop_menu(ui, "sim_thermal", b, |ui| {
@@ -1179,7 +1258,9 @@ impl App {
                         (ItemKind::Centrifugal, "Zentrifugal"),
                         (ItemKind::LinAccel, "Lineare\nBeschleunigung"),
                     ] {
-                        big(ui, k, n);
+                        if kind != Some(StudyKind::RealWorld) || k != ItemKind::Gravity {
+                            big(ui, k, n);
+                        }
                     }
                 });
             }
@@ -1580,13 +1661,24 @@ impl App {
 
     fn sim_settings_dialog(&mut self, ctx: &egui::Context) {
         if !self.sim.settings_open || self.tab != Tab::LiveSim {
+            self.sim.world_draft = None;
             return;
         }
         let Some(mut st) = self.sim_study().cloned() else {
             self.sim.settings_open = false;
             return;
         };
+        let world = st.kind == StudyKind::RealWorld;
         let before = st.clone();
+        if world {
+            if let Some(draft) = self.sim.world_draft.take().filter(|d| d.id == st.id) {
+                st.environment = draft.environment;
+                st.material = draft.material;
+                st.name = draft.name;
+                st.ref_temp = draft.ref_temp;
+            }
+        }
+        let mut apply = false;
         let (mut close, mut delete) = (false, false);
         egui::Window::new("Studieneinstellungen").id(egui::Id::new("sim_settings")).title_bar(false).collapsible(false).resizable(false).default_pos(pos2(430.0, 190.0)).show(
             ctx,
@@ -1630,19 +1722,26 @@ impl App {
                         ui.add(egui::DragValue::new(&mut st.modes).range(1..=10));
                         ui.end_row();
                     }
-                    if st.kind == StudyKind::Structural && st.include_thermal {
+                    if world || st.kind == StudyKind::Structural && st.include_thermal {
                         ui.label("Bezugstemperatur");
                         ui.add(egui::DragValue::new(&mut st.ref_temp).speed(1.0).suffix(" °C")).on_hover_text("spannungsfreie Temperatur des Teils");
                         ui.end_row();
                     }
                 });
+                if world {
+                    egui::ScrollArea::vertical().max_height((ctx.available_rect().height() - 280.0).clamp(120.0, 475.0)).show(ui, |ui| world_settings(ui, &mut st.environment));
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.add(egui::Button::new("Studie löschen").min_size(vec2(110.0, 26.0))).clicked() {
                         delete = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new("Schließen").min_size(vec2(90.0, 26.0))).clicked() {
+                        if world && ui.button("Übernehmen").clicked() {
+                            apply = true;
+                            close = true
+                        }
+                        if ui.add(egui::Button::new(if world { "Abbrechen" } else { "Schließen" }).min_size(vec2(90.0, 26.0))).clicked() {
                             close = true;
                         }
                     });
@@ -1651,6 +1750,18 @@ impl App {
         );
         if delete {
             self.sim_delete_study();
+            return;
+        }
+        if world {
+            if apply && st != before {
+                let a = self.data.sim_active;
+                self.commit("Real World: Umgebung übernommen.", |d| d.sims[a] = st);
+            } else if !close {
+                self.sim.world_draft = Some(st);
+            }
+            if close {
+                self.sim.settings_open = false;
+            }
             return;
         }
         // text edits are committed when the dialog closes or another field takes over
@@ -1706,14 +1817,7 @@ impl App {
                 .size(12.5)
                 .color(TEXT),
             );
-            ui.label(
-                RichText::new(format!(
-                    "Gerechnet wird auf {} Prozessorkernen. Eine höhere Auflösung löst Kerben und dünne Wände feiner auf, braucht aber deutlich länger.",
-                    crate::sim::mesh::threads()
-                ))
-                .size(12.0)
-                .color(LABEL),
-            );
+            ui.label(RichText::new("Eine höhere Auflösung bildet Kerben und dünne Wände feiner ab. Ergebnisse bei mehreren Auflösungen vergleichen.").size(12.0).color(LABEL));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui.add(egui::Button::new("Standard").min_size(vec2(90.0, 26.0))).clicked() {
@@ -1916,7 +2020,7 @@ impl App {
         let mut s = out.table.0.join(";");
         s.push('\n');
         for r in &out.table.1 {
-            s += &r.iter().map(|v| format!("{:.6e}", v)).collect::<Vec<_>>().join(";");
+            s += &r.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(";");
             s.push('\n');
         }
         let p = self.sim_file("csv");
@@ -2057,6 +2161,7 @@ impl App {
             "thermal" => StudyKind::Thermal,
             "modal" => StudyKind::Modal,
             "fluid" => StudyKind::Fluid,
+            "world" | "realworld" => StudyKind::RealWorld,
             _ => StudyKind::Structural,
         };
         let mut st = Study::new(1, format!("{} 1", kind.short()), kind);
@@ -2071,6 +2176,11 @@ impl App {
             StudyKind::Structural => {
                 add(ItemKind::Fixed, face(-V3::Y), &|_| {});
                 add(ItemKind::Force, face(V3::Y), &|i| i.vec = [3000.0, 0.0, 0.0]);
+            }
+            StudyKind::RealWorld => {
+                add(ItemKind::Fixed, face(-V3::Y), &|_| {});
+                st.environment.solar_w_m2 = 700.0;
+                st.environment.wind_m_s = [4.0, 0.0, 0.0];
             }
             StudyKind::Modal => add(ItemKind::Fixed, face(-V3::Y), &|_| {}),
             StudyKind::Thermal => {
@@ -2110,7 +2220,7 @@ impl SimUi {
     fn study_empty(&self, st: Option<&Study>) -> bool {
         match st {
             None => true,
-            Some(s) => s.items.is_empty() && s.kind != StudyKind::Modal,
+            Some(s) => s.items.is_empty() && !matches!(s.kind, StudyKind::Modal | StudyKind::RealWorld),
         }
     }
 }

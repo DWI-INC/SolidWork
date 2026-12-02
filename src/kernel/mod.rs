@@ -1,7 +1,9 @@
 pub mod builders;
 pub mod corner;
 pub mod csg;
+pub mod fasthash;
 pub mod hlr;
 pub mod math;
+pub mod spline;
 pub mod topology;
 pub mod triangulate;

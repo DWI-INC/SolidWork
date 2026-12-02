@@ -12,6 +12,8 @@ APP=${APP:-SolidWork.app}
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/solidwork" "$APP/Contents/MacOS/solidwork"
+# printer, build plate, nozzle and spool models for the 3D-Druck view (made by tools/export_print_assets.sh)
+./scripts/runtime-assets.sh "$APP/Contents/Resources/assets"
 ICONSET=target/SolidWork.iconset
 rm -rf "$ICONSET"; mkdir -p "$ICONSET"
 for s in 16 32 64 128 256 512 1024; do "$ICON_TOOL" $s "$ICONSET/tmp_$s.png"; done
@@ -42,7 +44,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>SolidWork</string>
   <key>CFBundleDisplayName</key><string>SolidWork</string>
   <key>CFBundleIdentifier</key><string>io.github.dwi-inc.solidwork</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>${VERSION%%-*}</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleExecutable</key><string>solidwork</string>
   <key>CFBundleIconFile</key><string>SolidWork</string>

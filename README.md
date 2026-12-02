@@ -305,11 +305,23 @@ For the PCB editor, Idea pages and connector profiles, see [PCB editor, Idea pag
 - Measure (area, length, diameter, distance, angle), mass properties (volume, area, mass, centre of gravity, inertia tensor, bounding box) with material densities, thickness and short-edge checks, model report
 
 **Live-Simulation**
-- Four study types on the part: **structural** (linear statics), **thermal** (steady heat conduction), **modal** (natural frequencies and mode shapes) and **fluid** (flow around or through the part)
+- Five study types are available for a part. **Real World** combines outdoor exposure, heat transfer and static mechanics. The other studies cover **structural** linear statics, **thermal** steady heat conduction, **modal** natural frequencies and mode shapes, and **fluid** flow around or through the part.
 - Constraints and loads picked on faces: fixed, displacement, frictionless, symmetry; force, moment, pressure, gravity, centrifugal, linear acceleration; temperature, convection, heat flow, heat flux; inlet, outlet, wind
 - The solver runs beside the UI on a worker thread and restarts when the model or the study changes
 - Results on the model: fringe plot with legend (von Mises stress, displacement, safety factor, temperature, heat flux, flow velocity), animated deformation with scale, stream lines, probes, and a simulation report
-- Solvers: voxel finite elements with matrix-free conjugate gradients (statics, heat, modes) and a lattice Boltzmann method (D3Q19) for flow, checked against textbook results in `tests/simulation.rs`
+- Statics and steady heat conduction use fully integrated 27-node quadratic bricks. Thermal strains use the nodal temperature field. Modal analysis uses the consistent mass matrix and removes the admissible rigid motions of each connected body.
+- Flow uses a double-precision regularized D3Q19 lattice Boltzmann solver with no-slip voxel walls and velocity or pressure openings. The report gives the simulated duration and the change between successive time averages. Internal studies also report inlet and outlet mass flow.
+- The simulation tests cover beam bending, axial vibration under mesh refinement, heat conduction, stress-free thermal expansion, and the pressure gradient in a fully developed square duct.
+
+**Real World**
+
+Open **Live-Simulation → Neue Simulationsstudie → Real World**. Set the conditions in **Umgebung** and click **Übernehmen**. The part saves this weather snapshot. The axes are east (+X), up (+Y) and south (+Z). Wind components describe the direction the air travels. Set latitude, longitude, elevation, day of year and UTC time for the sun angle. Enter either a measured site pressure or a sea-level weather pressure. The stress-free reference pressure and temperature describe the initial state of the part.
+
+The solver uses temperature, pressure and humidity to calculate air density. Gravity and the atmospheric pressure gradient give the weight and buoyancy. Wind transfers time-averaged pressure and shear loads to the structure. Direct sunlight heats exposed surfaces, longwave radiation exchanges heat with a uniform radiant environment, and convection uses a still-air coefficient plus a flat-plate wind correlation. Additional face convection objects contribute separately. Wind-driven liquid rain transfers momentum and sensible heat on impact. Voxel-based visibility handles direct sun and rain shelter, and sealed cavities are excluded from outdoor exposure.
+
+A study with no supports shows temperature, heat flux, exterior air pressure, near-wall wind, absorbed sunlight and total environmental force. Add the actual supports to calculate stress and displacement from these loads and thermal expansion. The report includes a heat balance. The calculation assumes steady weather, a stationary shape, a linear elastic material and immediate drainage. Transient weather, evaporation, icing and ground contact require additional models.
+
+The solvers and numerical exports use 64-bit floating point (about 15–16 significant decimal digits). The viewport uses 32-bit values for drawing. Physical accuracy depends on geometry resolution, material data and the weather inputs. The tests compare a heated 100 mm steel bar with the thermal expansion formula, differential pressure loading with hydrostatic compression, and net air buoyancy with the weight of displaced air. They also check the heat balance under daytime sun and overnight rain and verify that wind drag reaches the supports.
 
 **3D annotations (Anmerkungen erstellen)**
 - Dimensions, ordinate and reference dimensions, tolerances, notes, surface finish, datum feature symbols and datum targets, geometric tolerances, placed on annotation planes (flat to screen, FRONT, TOP, RIGHT)

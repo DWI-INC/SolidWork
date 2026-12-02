@@ -718,6 +718,7 @@ impl App {
                 StudyKind::Thermal => "Temperaturen, Wärmeströme oder Konvektion im Register Live-Simulation hinzufügen.",
                 StudyKind::Modal => "Randbedingungen hinzufügen: die Eigenfrequenzen werden sofort berechnet.",
                 StudyKind::Structural => "Randbedingungen und Lasten im Register Live-Simulation hinzufügen: gelöst wird automatisch.",
+                StudyKind::RealWorld => "Umgebung einstellen und Übernehmen; für Spannungen die tatsächlichen Auflager hinzufügen.",
             };
             self.say(hint, MsgKind::Prompt);
         }

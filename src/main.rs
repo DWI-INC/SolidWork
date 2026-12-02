@@ -141,6 +141,8 @@ fn main() -> eframe::Result<()> {
             // long feature previews run on a worker so the window keeps responding (demo
             // screenshots stay deterministic without it)
             app.async_preview = std::env::var_os("FREO_DEMO").is_none();
+            // Creo-style trail file of this run (Dienstprogramme ▸ Traildatei abspielen)
+            app.creo.hm.trail_rec = std::env::var_os("FREO_DEMO").is_none();
             if let Some(st) = cc.storage {
                 if let Some(d) = st.get_string("work_dir").filter(|s| !s.is_empty()).map(std::path::PathBuf::from).filter(|p| p.is_dir()) {
                     app.work_dir = d;
@@ -148,6 +150,12 @@ fn main() -> eframe::Result<()> {
                 }
                 if let Some(bg) = st.get_string("background").and_then(|k| freo::app::creo::Background::from_key(&k)) {
                     app.creo.bg = bg;
+                }
+                if let Some(s) = st.get_string("home") {
+                    app.creo.hm.load_settings(&s);
+                }
+                if let Some(o) = st.get_string("model_display").and_then(|s| serde_json::from_str::<freo::app::home::DisplayOpts>(&s).ok()) {
+                    app.apply_display_opts(o);
                 }
                 if let Some(s) = st.get_string("print3d") {
                     app.print.load_json(&s);

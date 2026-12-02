@@ -6,6 +6,8 @@
 set -e
 cd "$(dirname "$0")/.."
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+# 1.2.0-beta.1 → 1.2.0~beta.1: sorts before 1.2.0 in dpkg and rpm, and rpm allows no '-'
+PKGVER=$(echo "$VERSION" | sed 's/-/~/')
 ARCH=$(dpkg --print-architecture 2>/dev/null || echo amd64)
 MACHINE=$(uname -m)
 OUT=dist
@@ -18,6 +20,7 @@ for s in 32 64 128 256 512; do
   ./target/release/make_icon $s "$d/solidwork.png"
 done
 install -m 644 README.md "$PKG/usr/share/doc/solidwork/README.md"
+./scripts/runtime-assets.sh "$PKG/usr/share/solidwork/assets"
 cat > "$PKG/usr/share/applications/solidwork.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
@@ -41,7 +44,7 @@ MIME
 SIZE=$(du -sk "$PKG/usr" | cut -f1)
 cat > "$PKG/DEBIAN/control" <<CONTROL
 Package: solidwork
-Version: $VERSION
+Version: $PKGVER
 Section: graphics
 Priority: optional
 Architecture: $ARCH
@@ -59,6 +62,7 @@ dpkg-deb --build --root-owner-group "$PKG" >/dev/null
 TAR="solidwork-${VERSION}-linux-${MACHINE}"
 mkdir -p "$OUT/$TAR"
 cp target/release/solidwork target/release/solidwork-mcp README.md "$OUT/$TAR/"
+cp -R "$PKG/usr/share/solidwork/assets" "$OUT/$TAR/assets"
 cp "$PKG/usr/share/applications/solidwork.desktop" "$OUT/$TAR/"
 cp "$PKG/usr/share/icons/hicolor/256x256/apps/solidwork.png" "$OUT/$TAR/"
 tar -C "$OUT" -czf "$OUT/$TAR.tar.gz" "$TAR"
@@ -67,7 +71,7 @@ if command -v rpmbuild >/dev/null 2>&1; then
   TOP="$PWD/$OUT/rpm"; mkdir -p "$TOP/SPECS"
   cat > "$TOP/SPECS/solidwork.spec" <<SPEC
 Name: solidwork
-Version: $VERSION
+Version: $PKGVER
 Release: 1
 Summary: Creo-style parametric 3D CAD
 License: MIT
@@ -88,6 +92,7 @@ cp -a "$PWD/$PKG/usr" %{buildroot}/
 /usr/share/mime/packages/solidwork.xml
 /usr/share/icons/hicolor/*/apps/solidwork.png
 /usr/share/doc/solidwork/README.md
+/usr/share/solidwork
 SPEC
   rpmbuild --quiet --define "_topdir $TOP" --define "_build_id_links none" -bb "$TOP/SPECS/solidwork.spec"
   cp "$TOP"/RPMS/*/*.rpm "$OUT/"

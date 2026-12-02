@@ -5,6 +5,7 @@
 
 use super::icons::{self, Icon};
 use super::print_gl::{Beads, Colors, Frame as GlFrame, PlateRenderer, Scene};
+use super::print_models;
 use super::ribbon::{drop_menu, group, large, menu_row, small, split, stack, theme::*, tiny};
 use super::*;
 use crate::slicer::config::*;
@@ -132,6 +133,8 @@ pub struct PrintUi {
     pub cut: usize,
     pub show_travel: bool,
     pub show_ghost: bool,
+    /// show the part inside the 3D model of the printer ("3D-Drucker"), not just on the plate
+    pub in_printer: bool,
     pub hidden: HashSet<Role>,
     pub camera: Camera,
     cam_init: bool,
@@ -142,8 +145,10 @@ pub struct PrintUi {
     pub lay_flat_pick: bool,
     drag: Option<[f64; 2]>,
     part: Option<Part>,
-    scene: Option<(u64, Arc<Scene>, usize)>,
-    colors: Option<(u64, Arc<Colors>)>,
+    pub(super) scene: Option<(u64, Arc<Scene>, usize)>,
+    pub(super) colors: Option<(u64, Arc<Colors>)>,
+    /// colour-scale range of the legend: (result, mode, range)
+    range_cache: Option<(usize, ColorMode, (f32, f32))>,
     gpu: Arc<Mutex<Option<PlateRenderer>>>,
     counter: u64,
     hover_part: bool,
@@ -175,6 +180,13 @@ pub struct PrintUi {
     /// downloaded model files (newest last), offered for import
     pub web_files: Vec<std::path::PathBuf>,
     pub web_status: String,
+    /// the nozzle picker and the swap animation
+    pub nozzle_dlg: Option<super::nozzle_swap::NozzleDlg>,
+    pub nozzle_anim: Option<super::nozzle_swap::NozzleAnim>,
+    pub(super) nozzle_gpu: Arc<Mutex<Option<super::nozzle_swap::NozzleRenderer>>>,
+    /// the spool swap when the filament changes
+    pub fil_anim: Option<super::filament_swap::FilAnim>,
+    pub(super) fil_gpu: Arc<Mutex<Option<super::filament_swap::FilRenderer>>>,
 }
 
 impl Default for PrintUi {
@@ -197,6 +209,7 @@ impl Default for PrintUi {
             cut: usize::MAX,
             show_travel: false,
             show_ghost: false,
+            in_printer: false,
             hidden: HashSet::new(),
             camera: Camera::default(),
             cam_init: false,
@@ -209,6 +222,7 @@ impl Default for PrintUi {
             part: None,
             scene: None,
             colors: None,
+            range_cache: None,
             gpu: Arc::new(Mutex::new(None)),
             counter: 1,
             hover_part: false,
@@ -229,6 +243,11 @@ impl Default for PrintUi {
             web_rect: None,
             web_files: vec![],
             web_status: String::new(),
+            nozzle_dlg: None,
+            nozzle_anim: None,
+            nozzle_gpu: Arc::new(Mutex::new(None)),
+            fil_anim: None,
+            fil_gpu: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -240,6 +259,9 @@ struct Saved {
     user_printers: Vec<Printer>,
     #[serde(default)]
     net: Connection,
+    /// the part is shown in the 3D model of the printer
+    #[serde(default)]
+    in_printer: bool,
 }
 
 impl PrintUi {
@@ -247,7 +269,7 @@ impl PrintUi {
     pub fn to_json(&self) -> String {
         let mut settings = self.settings.clone();
         settings.events.clear();
-        serde_json::to_string(&Saved { settings, quality: self.quality, user_printers: self.user_printers.clone(), net: self.net.clone() }).unwrap_or_default()
+        serde_json::to_string(&Saved { settings, quality: self.quality, user_printers: self.user_printers.clone(), net: self.net.clone(), in_printer: self.in_printer }).unwrap_or_default()
     }
     pub fn load_json(&mut self, s: &str) {
         if let Ok(v) = serde_json::from_str::<Saved>(s) {
@@ -257,6 +279,7 @@ impl PrintUi {
             self.quality = v.quality.min(5);
             self.user_printers = v.user_printers;
             self.net = v.net;
+            self.in_printer = v.in_printer;
         }
     }
     fn next_gen(&mut self) -> u64 {
@@ -290,11 +313,90 @@ fn wf(p: [f32; 3]) -> [f32; 3] {
     [p[0], p[2], -p[1]]
 }
 
+/// Appends a model from `print_models` (mm around the plate's top centre, Z up) at `at` on the
+/// bed, scaled by `k` in X and Y, in world coordinates with its finish. `no_top` leaves out
+/// the triangles on and above the plate's top (the textured quad shows them).
+fn push_model(out: &mut Vec<f32>, src: &[f32], at: [f64; 2], k: f64, no_top: bool) {
+    const S: usize = print_models::STRIDE;
+    out.reserve(src.len());
+    let (ox, oy, k) = (at[0] as f32, at[1] as f32, k as f32);
+    for t in src.chunks_exact(3 * S) {
+        if no_top && (0..3).all(|i| t[i * S + 2] > -0.03) {
+            continue;
+        }
+        for v in t.chunks_exact(S) {
+            let (x, y, z) = (v[0] * k + ox, v[1] * k + oy, v[2]);
+            let (mut nx, mut ny, nz) = (v[3], v[4], v[5]);
+            if k != 1.0 {
+                nx /= k;
+                ny /= k;
+            }
+            let l = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-6);
+            // printer frame → world (Y up): (x, z, -y)
+            out.extend_from_slice(&[x, z, -y, nx / l, nz / l, -ny / l, v[6], v[7], v[8], v[9], v[10], v[11]]);
+        }
+    }
+}
+
 /// Tubes along the extrusion moves (four corners per point, mitred at the joints) and lines
 /// for the travel moves.
+/// Path points the preview may turn into tubes (~180 bytes each on the CPU and as much on the
+/// GPU): about 450 MB for a print of any size. Beyond it the paths are drawn simplified.
+pub const BEAD_BUDGET: usize = 2_500_000;
+
 pub fn build_beads(moves: &[gcode::Move]) -> Beads {
+    // merge points that lie within `tol` of a straight line; coarser until the print fits
+    // count first (cheap), build once
+    let mut tol = 0.005f32;
+    let mut pts = count_points(moves, tol);
+    while pts > BEAD_BUDGET && tol < 1.0 {
+        tol *= 3.0;
+        pts = count_points(moves, tol);
+    }
+    build_beads_tol(moves, tol, pts)
+}
+
+/// Runs of extrusions drawn as one tube: same role, width and height, joined end to start.
+fn runs(moves: &[gcode::Move], mut f: impl FnMut(usize, usize)) {
+    let n = moves.len();
+    let same = |a: &gcode::Move, c: &gcode::Move| {
+        a.role == c.role && (a.width - c.width).abs() < 1e-4 && (a.height - c.height).abs() < 1e-4 && (a.b[0] - c.a[0]).abs() < 1e-4 && (a.b[1] - c.a[1]).abs() < 1e-4 && (a.b[2] - c.a[2]).abs() < 1e-3
+    };
+    let seg_len = |m: &gcode::Move| ((m.b[0] - m.a[0]).powi(2) + (m.b[1] - m.a[1]).powi(2)).sqrt();
+    let mut i = 0;
+    while i < n {
+        if moves[i].kind == Kind::Extrude && seg_len(&moves[i]) > 1e-5 {
+            let mut j = i + 1;
+            while j < n && moves[j].kind == Kind::Extrude && seg_len(&moves[j]) > 1e-5 && same(&moves[j - 1], &moves[j]) {
+                j += 1;
+            }
+            f(i, j);
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn count_points(moves: &[gcode::Move], tol: f32) -> usize {
+    let mut total = 0;
+    let mut all = vec![];
+    runs(moves, |i, j| {
+        all.clear();
+        all.push(moves[i].a);
+        all.extend(moves[i..j].iter().map(|m| m.b));
+        total += keep_points(&all, tol).len();
+    });
+    total
+}
+
+fn build_beads_tol(moves: &[gcode::Move], tol: f32, pts: usize) -> Beads {
     let n = moves.len();
     let mut b = Beads { idx_before: vec![0; n + 1], travel_before: vec![0; n + 1], ..Default::default() };
+    b.pos.reserve(pts * 12);
+    b.nrm.reserve(pts * 16);
+    b.idx.reserve(pts * 24 + 64);
+    b.point_move.reserve(pts);
     let same = |a: &gcode::Move, c: &gcode::Move| {
         a.role == c.role && (a.width - c.width).abs() < 1e-4 && (a.height - c.height).abs() < 1e-4 && (a.b[0] - c.a[0]).abs() < 1e-4 && (a.b[1] - c.a[1]).abs() < 1e-4 && (a.b[2] - c.a[2]).abs() < 1e-3
     };
@@ -307,7 +409,7 @@ pub fn build_beads(moves: &[gcode::Move]) -> Beads {
             while j < n && moves[j].kind == Kind::Extrude && seg_len(&moves[j]) > 1e-5 && same(&moves[j - 1], &moves[j]) {
                 j += 1;
             }
-            emit_run(&mut b, moves, i, j);
+            emit_run(&mut b, moves, i, j, tol);
             i = j;
         } else {
             b.idx_before[i] = b.idx.len() as u32;
@@ -323,13 +425,49 @@ pub fn build_beads(moves: &[gcode::Move]) -> Beads {
     }
     b.idx_before[n] = b.idx.len() as u32;
     b.travel_before[n] = (b.travel.len() / 3) as u32;
+    b.pos.shrink_to_fit();
+    b.nrm.shrink_to_fit();
+    b.idx.shrink_to_fit();
     b
 }
 
-fn emit_run(b: &mut Beads, moves: &[gcode::Move], i: usize, j: usize) {
-    // points of the run: start of the first move, then every end
-    let mut pts: Vec<[f32; 3]> = vec![moves[i].a];
-    pts.extend(moves[i..j].iter().map(|m| m.b));
+/// Points of a polyline to keep: the ends, and every point the straight chord between the
+/// kept neighbours would miss by more than `tol` (greedy, at most 64 points per chord).
+fn keep_points(pts: &[[f32; 3]], tol: f32) -> Vec<usize> {
+    let n = pts.len();
+    if n <= 2 || tol <= 0.0 {
+        return (0..n).collect();
+    }
+    let off = |p: [f32; 3], a: [f32; 3], c: [f32; 3]| {
+        let (dx, dy) = (c[0] - a[0], c[1] - a[1]);
+        let l2 = dx * dx + dy * dy;
+        let (px, py) = (p[0] - a[0], p[1] - a[1]);
+        if l2 < 1e-12 {
+            return (px * px + py * py).sqrt();
+        }
+        let t = ((px * dx + py * dy) / l2).clamp(0.0, 1.0);
+        ((px - t * dx).powi(2) + (py - t * dy).powi(2)).sqrt()
+    };
+    let mut keep = vec![0];
+    let mut a = 0;
+    for k in 1..n - 1 {
+        let c = k + 1;
+        let fits = c - a <= 64 && (a + 1..c).all(|q| off(pts[q], pts[a], pts[c]) <= tol);
+        if !fits {
+            keep.push(k);
+            a = k;
+        }
+    }
+    keep.push(n - 1);
+    keep
+}
+
+fn emit_run(b: &mut Beads, moves: &[gcode::Move], i: usize, j: usize, tol: f32) {
+    // points of the run: start of the first move, then every end; only those that shape it
+    let mut all: Vec<[f32; 3]> = vec![moves[i].a];
+    all.extend(moves[i..j].iter().map(|m| m.b));
+    let keep = keep_points(&all, tol);
+    let pts: Vec<[f32; 3]> = keep.iter().map(|&k| all[k]).collect();
     let (wd, h) = (moves[i].width.max(0.05), moves[i].height.max(0.02));
     let np = pts.len();
     let dir = |k: usize| {
@@ -376,13 +514,18 @@ fn emit_run(b: &mut Beads, moves: &[gcode::Move], i: usize, j: usize) {
             let l = (nw[0] * nw[0] + nw[1] * nw[1] + nw[2] * nw[2]).sqrt().max(1e-6);
             b.nrm.extend_from_slice(&[(nw[0] / l * 127.0) as i8, (nw[1] / l * 127.0) as i8, (nw[2] / l * 127.0) as i8, 0]);
         }
-        b.point_move.push(if k == 0 { i as u32 } else { (i + k - 1) as u32 });
+        let orig = keep[k];
+        b.point_move.push(if orig == 0 { i as u32 } else { (i + orig - 1) as u32 });
     }
     let v = |k: usize, c: u32| base + k as u32 * 4 + c;
     for s in 0..np - 1 {
-        let mi = i + s;
-        b.idx_before[mi] = b.idx.len() as u32;
-        b.travel_before[mi] = (b.travel.len() / 3) as u32;
+        // every move this tube segment stands for starts where the segment starts
+        let at = b.idx.len() as u32;
+        let tr = (b.travel.len() / 3) as u32;
+        for orig in keep[s]..keep[s + 1] {
+            b.idx_before[i + orig] = at;
+            b.travel_before[i + orig] = tr;
+        }
         if s == 0 {
             b.idx.extend_from_slice(&[v(0, 0), v(0, 1), v(0, 2), v(0, 0), v(0, 2), v(0, 3)]);
         }
@@ -682,6 +825,31 @@ fn pick<T: Copy + PartialEq>(ui: &mut egui::Ui, key: &str, label: &str, v: &mut 
     })
 }
 
+/// The build plate model (assets/Build-Plates): shown in the 3D view, sets the plate kind.
+fn plate_model_pick(ui: &mut egui::Ui, p: &mut Printer) -> bool {
+    let list = print_models::plates();
+    if list.is_empty() || !matches!(p.shape, BedShape::Rect) {
+        return false;
+    }
+    row(ui, "Plattenmodell", 180.0, |ui| {
+        let mut names: Vec<&str> = vec!["Einfache Oberfläche"];
+        names.extend(list.iter().map(|a| a.name.as_str()));
+        let mut cur = list.iter().position(|a| a.id == p.plate_model).map(|k| k + 1).unwrap_or(0);
+        if super::dlgkit::combo_h(ui, "pr_plate_model", 180.0, CTRL_H, &mut cur, &names, true, None) {
+            match cur.checked_sub(1).and_then(|k| list.get(k)) {
+                Some(a) => {
+                    p.plate_model = a.id.clone();
+                    p.plate = a.kind;
+                }
+                None => p.plate_model.clear(),
+            }
+            true
+        } else {
+            false
+        }
+    })
+}
+
 /// A small grey note under the settings (hidden while searching).
 fn note(ui: &mut egui::Ui, text: &str) {
     if searching() {
@@ -750,6 +918,11 @@ impl App {
         let Some(mesh) = self.placed_mesh() else { return };
         if mesh.is_empty() {
             self.say("3D-Druck: das Modell hat noch keine Geometrie zum Drucken.", MsgKind::Warning);
+            return;
+        }
+        if self.print.settings.nozzle_mismatch() {
+            self.print.error = Some(format!("{}.", NOZZLE_MISMATCH));
+            self.print_nozzle_check();
             return;
         }
         let errs = self.print.settings.validate();
@@ -965,7 +1138,7 @@ impl App {
         self.print_net(NetWhat::Send, move |c| network::send(c, &name, r.sliced.out.gcode.as_bytes()));
     }
 
-    fn print_set_printer(&mut self, p: Printer) {
+    pub(super) fn print_set_printer(&mut self, p: Printer) {
         let s = &mut self.print.settings;
         let presets = printers::process_presets_for(&p);
         s.process = presets[self.print.quality.min(presets.len() - 1)].clone();
@@ -1001,23 +1174,29 @@ impl App {
 
     // ------------------------------------------------------------------ ribbon
 
-    /// Werkzeuge ▸ Manufacture: starts the 3D-Druck application.
+    /// Werkzeuge ▸ Fertigung: Assembler (Montage), 3D-Druck, CNC-Fräsen and Leiterplatte.
     pub fn manufacture_group(&mut self, ui: &mut egui::Ui) {
         let free = self.editor.is_none() && self.sketch.is_none() && !self.placing();
-        group(ui, "Manufacture", |ui| {
-            if large(ui, Icon::PrSlice, "Slicer", free, self.print.open)
+        group(ui, "Fertigung", |ui| {
+            if large(ui, Icon::FabAssembler, "Assembler", !self.busy() && self.drw.is_none() && self.idea.is_none(), false)
+                .on_hover_text("Baugruppe mit Teilen, Schrauben und bestückten Leiterplatten zusammenbauen")
+                .clicked()
+            {
+                self.open_assembler();
+            }
+            if large(ui, Icon::FabPrint, "Slicer", free, self.print.open)
                 .on_hover_text("3D-Druck: das Teil für den Drucker slicen, Vorschau und G-Code")
                 .clicked()
             {
                 self.print_open();
             }
-            if large(ui, Icon::Csys, "CNC", free, self.cnc.open)
+            if large(ui, Icon::FabCnc, "CNC", free, self.cnc.open)
                 .on_hover_text("CNC-Fräsen: Werkzeugbahnen, Abtragssimulation und Kollisionsprüfung, NC-Code")
                 .clicked()
             {
                 self.cnc_open();
             }
-            if large(ui, Icon::PcbGroup, "Leiterplatte", free, self.pcb.open)
+            if large(ui, Icon::FabPcb, "Leiterplatte", free, self.pcb.open)
                 .on_hover_text("Leiterplatten-Entwurf: Schaltplan, Platine, DRC, Gerber und 3D-Modell (KiCad-kompatibel)")
                 .clicked()
             {
@@ -1081,19 +1260,29 @@ impl App {
         let mut set_fil = None;
         drop_menu(ui, "pr_fil", &fr, |ui| {
             ui.set_min_width(300.0);
-            for f in printers::filament_presets() {
-                let sel = f.name == fname;
-                let r = menu_row(ui, Some(Icon::PrFilament), &format!("{}   {:.0} °C / {:.0} °C", f.name, f.nozzle_temp, f.bed_temp), "", true, sel);
-                if r.clicked() {
-                    set_fil = Some(f);
+            egui::ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
+                let fils = printers::filament_presets();
+                let mut groups: Vec<&str> = vec![];
+                for f in &fils {
+                    if !groups.contains(&f.group()) {
+                        groups.push(f.group());
+                    }
                 }
-            }
+                for g in groups {
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new(g).size(11.5).strong().color(LABEL));
+                    for f in fils.iter().filter(|f| f.group() == g) {
+                        let sel = f.name == fname;
+                        let r = menu_row(ui, Some(Icon::PrFilament), &format!("{}   {:.0} °C / {:.0} °C", f.name, f.nozzle_temp, f.bed_temp), "", true, sel);
+                        if r.clicked() {
+                            set_fil = Some(f.clone());
+                        }
+                    }
+                }
+            });
         });
-        if let Some(mut f) = set_fil {
-            // keep the colour the user picked
-            f.color = self.print.settings.filament.color;
-            f.diameter = self.print.settings.printer.filament_diameter;
-            self.print.settings.filament = f;
+        if let Some(f) = set_fil {
+            self.print_pick_filament(f);
         }
         let mut set_q = None;
         drop_menu(ui, "pr_q", &qr, |ui| {
@@ -1441,10 +1630,43 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
             }
         });
         {
+            let has_model = print_models::printer_model(&self.print.settings.printer.vendor, &self.print.settings.printer.model).is_some();
+            let mut on = self.print.in_printer;
+            if flag(ui, "3D-Drucker", &mut on) {
+                self.print.in_printer = on;
+                self.fit_pending = true;
+            }
+            if self.print.in_printer && !has_model {
+                note(ui, "Für diesen Drucker gibt es noch kein 3D-Modell – das Teil steht auf der Druckplatte.");
+            }
             let p = &mut self.print.settings.printer;
-            pick(ui, "pr_plate", "Druckplatte", &mut p.plate, &Plate::ALL, |x| x.name());
+            if pick(ui, "pr_plate", "Druckplatte", &mut p.plate, &Plate::ALL, |x| x.name()) {
+                // a plate model of another kind no longer fits
+                if print_models::plate(&p.plate_model).is_some_and(|a| a.kind != p.plate) {
+                    p.plate_model.clear();
+                }
+            }
+            plate_model_pick(ui, p);
             let info = format!("{:.0} × {:.0} × {:.0} mm · Düse {:.2} mm · {}", p.bed_x, p.bed_y, p.height, p.nozzle, p.flavor.name());
             note(ui, &info);
+        }
+        {
+            // the nozzle: what it is made of, swapped in the nozzle dialog
+            let kind = self.print.settings.printer.nozzle_kind;
+            let bad = self.print.settings.nozzle_mismatch();
+            let open = row(ui, "Nozzle", 180.0, |ui| {
+                let text = egui::RichText::new(format!("{}  …", kind.name())).size(12.5).color(if bad { Color32::from_rgb(190, 40, 30) } else { TEXT });
+                ui.add_sized(vec2(180.0, CTRL_H), egui::Button::new(text)).on_hover_text("Nozzle wechseln").clicked()
+            });
+            if open {
+                self.print_nozzle_open();
+            }
+            if bad && !searching() {
+                ui.horizontal(|ui| {
+                    indent(ui);
+                    ui.label(egui::RichText::new(format!("⚠ {}.", NOZZLE_MISMATCH)).size(12.5).color(Color32::from_rgb(190, 40, 30)));
+                });
+            }
         }
         // filament: preset and colour in one row
         draw_section(ui, "Filament");
@@ -1454,15 +1676,11 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
         ui.horizontal(|ui| {
             indent(ui);
             if super::dlgkit::combo(ui, "pr_fil_combo", combo_w, &mut fi, &fnames, true, Some(Icon::PrFilament)) {
-                let mut f = fils[fi].clone();
-                f.color = self.print.settings.filament.color;
-                f.diameter = self.print.settings.printer.filament_diameter;
-                self.print.settings.filament = f;
+                self.print_pick_filament(fils[fi].clone());
             }
-            if let Some(c) = color_button(ui, "pr_fil_color", self.print.settings.filament.color, "Filamentfarbe") {
-                self.print.settings.filament.color = c;
-                self.print.colors = None;
-                self.print.scene = None;
+            let official: Vec<(String, [u8; 3])> = self.print.settings.filament.line().map(|l| super::filament_swap::line_variants(l).into_iter().map(|v| (v.color.clone(), v.hex[0])).collect()).unwrap_or_default();
+            if let Some((c, swatch)) = color_button(ui, "pr_fil_color", self.print.settings.filament.color, "Filamentfarbe", &official) {
+                self.print_pick_color(c, swatch);
             }
         });
         self.print_temps(ui);
@@ -1899,7 +2117,7 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
                 let cur_c = self.print.ev_draft.color;
                 let mut picked = None;
                 row(ui, "Neue Farbe", 180.0, |ui| {
-                    picked = color_button(ui, "pr_ev_color", cur_c, "Farbe des neuen Filaments");
+                    picked = color_button(ui, "pr_ev_color", cur_c, "Farbe des neuen Filaments", &[]).map(|c| c.0);
                     false
                 });
                 if let Some(c) = picked {
@@ -2026,7 +2244,8 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
         let preview = self.print.preview && self.print.ready.is_some();
         let ready_id = self.print.ready.as_ref().map(|r| Arc::as_ptr(r) as usize).unwrap_or(0);
         let key = hash_of(&[
-            &format!("{:?}{}{}{}{:?}", p.shape, p.bed_x, p.bed_y, p.height, s.filament.color),
+            &format!("{:?}{}{}{}{:?}{:?}", p.shape, p.bed_x, p.bed_y, p.height, s.filament.color, p.plate),
+            &format!("{}|{}|{}|{}", self.print.in_printer, p.vendor, p.model, p.plate_model),
             &serde_json::to_string(&self.print.placement).unwrap_or_default(),
             &self.print.part.as_ref().map(|x| x.gen).unwrap_or(0).to_string(),
             &format!("{}{}{}", ready_id, preview, self.print.show_ghost),
@@ -2039,8 +2258,27 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
         let gen = self.print.next_gen();
         let (bx, by) = p.bed_size();
         let mut sc = Scene { gen, ..Default::default() };
+        // the printer's and the plate's 3D models (assets), when there are
+        let printer_model = if self.print.in_printer { print_models::printer_model(&p.vendor, &p.model).and_then(|f| print_models::load(&f).ok()) } else { None };
+        let plate_asset = if matches!(p.shape, BedShape::Rect) { print_models::plate(&p.plate_model) } else { None };
+        let plate_model = plate_asset.and_then(|a| Some((print_models::load(&a.mesh).ok()?, print_models::texture(&a.texture)?)));
+        // the plate model as wide as the printer's own plate (or a little wider than the bed)
+        let plate_fit = plate_model.as_ref().and_then(|(m, tex)| {
+            let [pw, ph] = m.plate_size()?;
+            let target = printer_model.as_ref().and_then(|pm| pm.plate_size()).map(|s| s[0]).unwrap_or(bx + 4.0);
+            let k = target / pw.max(1.0);
+            let rect = [bx / 2.0 - pw * k / 2.0, by / 2.0 - ph * k / 2.0, pw * k, ph * k];
+            Some((m.clone(), tex.clone(), k, rect))
+        });
         // plate top
-        let quad = [[0.0, 0.0], [bx, 0.0], [bx, by], [0.0, by]];
+        let quad = match &plate_fit {
+            Some((_, _, _, r)) => [[r[0], r[1]], [r[0] + r[2], r[1]], [r[0] + r[2], r[1] + r[3]], [r[0], r[1] + r[3]]],
+            None => [[0.0, 0.0], [bx, 0.0], [bx, by], [0.0, by]],
+        };
+        if let Some((m, tex, _, r)) = &plate_fit {
+            sc.plate_tex = Some((tex.clone(), [r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32]));
+            sc.plate_finish = m.top_finish();
+        }
         for &k in &[0usize, 1, 2, 0, 2, 3] {
             let q = quad[k];
             let ww = w(DVec3::new(q[0], q[1], 0.0));
@@ -2074,9 +2312,15 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
             Plate::Glass => [0.55, 0.62, 0.64],
             _ => [0.16, 0.16, 0.17],
         };
+        let carrier = printer_model.is_none();
         if matches!(p.shape, BedShape::Rect) {
-            slab(&mut tri, 0.0, 0.0, bx, by, -1.2, -0.01, plate_col);
-            slab(&mut tri, -6.0, -6.0, bx + 6.0, by + 6.0, -9.0, -1.2, [0.13, 0.135, 0.14]);
+            if plate_fit.is_none() {
+                slab(&mut tri, 0.0, 0.0, bx, by, -1.2, -0.01, plate_col);
+            }
+            if carrier {
+                let (z0, z1) = if plate_fit.is_some() { (-8.5, -0.7) } else { (-9.0, -1.2) };
+                slab(&mut tri, -6.0, -6.0, bx + 6.0, by + 6.0, z0, z1, [0.13, 0.135, 0.14]);
+            }
         } else {
             let r = bx / 2.0;
             let segs = 72;
@@ -2084,6 +2328,9 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
                 let a0 = std::f64::consts::TAU * i as f64 / segs as f64;
                 let a1 = std::f64::consts::TAU * (i + 1) as f64 / segs as f64;
                 for (rr, z0, z1, col) in [(r, -1.2, -0.01, plate_col), (r + 6.0, -9.0, -1.2, [0.13, 0.135, 0.14])] {
+                    if !carrier && rr > r {
+                        continue;
+                    }
                     let p0 = DVec3::new(r + rr * a0.cos(), r + rr * a0.sin(), 0.0);
                     let p1 = DVec3::new(r + rr * a1.cos(), r + rr * a1.sin(), 0.0);
                     let zz = |p: DVec3, z: f64| DVec3::new(p.x, p.y, z);
@@ -2092,6 +2339,14 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
                     tri(DVec3::new(r, r, z0), zz(p1, z0), zz(p0, z0), col);
                 }
             }
+        }
+        // the plate model's edge and underside (its top is the textured quad)
+        if let Some((m, _, k, _)) = &plate_fit {
+            push_model(&mut sc.model, &m.opaque, [bx / 2.0, by / 2.0], *k, true);
+        }
+        if let Some(m) = &printer_model {
+            push_model(&mut sc.model, &m.opaque, [bx / 2.0, by / 2.0], 1.0, false);
+            push_model(&mut sc.glass, &m.glass, [bx / 2.0, by / 2.0], 1.0, false);
         }
         let part_from = sc.solid.len() / 9;
         // the part: always when preparing, see-through on request in the preview
@@ -2183,6 +2438,18 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
         let mut bb = crate::kernel::math::BBox::default();
         bb.add(V3::new(-10.0, -10.0, 10.0));
         bb.add(V3::new(bx + 10.0, bh * 0.5, -by - 10.0));
+        if self.print.in_printer {
+            let p = &self.print.settings.printer;
+            if let Some((lo, hi)) = print_models::printer_model(&p.vendor, &p.model).and_then(|f| print_models::load(&f).ok()).and_then(|m| m.bbox()) {
+                bb.add(V3::new(lo[0] + bx / 2.0, lo[2], -(lo[1] + by / 2.0)));
+                bb.add(V3::new(hi[0] + bx / 2.0, hi[2], -(hi[1] + by / 2.0)));
+            }
+            if let Some(st) = self.print_fil_stage() {
+                for c in st.extent() {
+                    bb.add(V3::new(c.x as f64, c.y as f64, c.z as f64));
+                }
+            }
+        }
         if self.fit_pending {
             self.camera.fit(&bb, size.0 / size.1);
             self.fit_pending = false;
@@ -2290,7 +2557,7 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
         let colors = self.print_colors();
         let (beads, travel, tool) = if preview { self.print_ranges() } else { ((0, 0), (0, 0), None) };
         let mut lines = vec![];
-        let p = &self.print.settings.printer;
+        let p = &self.print.settings.printer.clone();
         let lc = [0.45, 0.48, 0.52, 0.55];
         let outline = p.bed_outline();
         for i in 0..outline.len() {
@@ -2302,9 +2569,17 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
                 push_line(&mut lines, w(DVec3::new(c[0], c[1], 0.0)), w(DVec3::new(c[0], c[1], bh)), lc);
             }
         }
+        // the nozzle in the printer model: the installed one, or the swap with its own camera
+        let now = ui.input(|i| i.time);
+        // the spool swap flies its own camera too
+        let fil_cam = if self.renderer.is_some() { self.print_fil_camera(now, size.0 / size.1) } else { None };
+        let (cam_view, cam_proj) = fil_cam.unwrap_or((self.camera.view(), self.camera.proj(size.0 / size.1)));
+        let nozzle = if self.renderer.is_some() { self.print_nozzle_view(now, size.0 / size.1, cam_view, cam_proj) } else { None };
+        let (gl_view, gl_proj) = nozzle.as_ref().map(|n| (n.0, n.1)).unwrap_or((cam_view, cam_proj));
+        let fil = if self.renderer.is_some() { self.print_fil_frame(gl_view, gl_proj) } else { None };
         let frame = GlFrame {
-            mvp: self.camera.proj(size.0 / size.1) * self.camera.view(),
-            view: self.camera.view(),
+            mvp: gl_proj * gl_view,
+            view: gl_view,
             scene,
             colors,
             plate: plate_index(p.plate),
@@ -2329,12 +2604,25 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
             });
             painter.add(egui::PaintCallback { rect, callback: Arc::new(cb) });
         }
+        let mut busy = false;
+        if let Some((_, _, nf, anim)) = nozzle {
+            self.print_nozzle_paint(ui, &painter, rect, nf, anim);
+            busy |= anim;
+        }
+        if let Some((ff, anim)) = fil {
+            self.print_fil_paint(ui, &painter, rect, ff, anim);
+            busy |= anim;
+        }
+        if busy {
+            // the swap has the viewport to itself: no sliders, no labels of the camera
+            return;
+        }
         // ---- overlays ----
         let cam = self.camera;
         let to_screen = |p: [f32; 3]| cam.project(V3::new(p[0] as f64, p[1] as f64, p[2] as f64), size).map(|s| pos2(rect.min.x + s.0, rect.min.y + s.1));
         // bed name on the front edge
         if let Some(sp) = to_screen(w(DVec3::new(bx / 2.0, -4.0, 0.0))) {
-            painter.text(sp + vec2(0.0, 6.0), Align2::CENTER_TOP, format!("{} · {}", p.name(), p.plate.name()), FontId::proportional(12.0), Color32::from_rgb(70, 76, 84));
+            painter.text(sp + vec2(0.0, 6.0), Align2::CENTER_TOP, format!("{} · {}", p.name(), print_models::plate(&p.plate_model).map(|a| a.name.as_str()).unwrap_or(p.plate.name())), FontId::proportional(12.0), Color32::from_rgb(70, 76, 84));
         }
         if let Some(t) = tool {
             if let Some(sp) = to_screen(wf(t)) {
@@ -2615,7 +2903,15 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
                 y += 6.0;
             }
             _ => {
-                let (lo, hi) = value_range(mode, &r);
+                let id = Arc::as_ptr(&r) as usize;
+                let (lo, hi) = match self.print.range_cache {
+                    Some((k, m, v)) if k == id && m == mode => v,
+                    _ => {
+                        let v = value_range(mode, &r);
+                        self.print.range_cache = Some((id, mode, v));
+                        v
+                    }
+                };
                 let bar = Rect::from_min_size(pos2(x + 12.0, y + 6.0), vec2(w - 24.0, 14.0));
                 let mut mesh = egui::Mesh::default();
                 let steps = 24;
@@ -2669,6 +2965,7 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
         if self.print.zoff_open {
             self.print_zoff_window(ctx);
         }
+        self.print_nozzle_windows(ctx);
     }
 
     fn print_stats_window(&mut self, ctx: &egui::Context) {
@@ -3206,7 +3503,7 @@ const TAB_NAMES: [&str; 8] = ["Qualität", "Festigkeit", "Geschwindigkeit", "St�
 
 /// A colour swatch button (same size as the icon boxes) that opens the filament colours;
 /// the new colour when one was picked.
-fn color_button(ui: &mut egui::Ui, key: &str, cur: [u8; 3], tip: &str) -> Option<[u8; 3]> {
+fn color_button(ui: &mut egui::Ui, key: &str, cur: [u8; 3], tip: &str, official: &[(String, [u8; 3])]) -> Option<([u8; 3], bool)> {
     let (r, resp) = ui.allocate_exact_size(vec2(36.0, 32.0), Sense::click());
     let p = ui.painter();
     p.rect_filled(r, 1.0, if resp.hovered() { HOVER_BG } else { Color32::from_rgb(250, 250, 250) });
@@ -3222,6 +3519,23 @@ fn color_button(ui: &mut egui::Ui, key: &str, cur: [u8; 3], tip: &str) -> Option
     let mut out = None;
     egui::popup_below_widget(ui, id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
         ui.set_min_width(220.0);
+        if !official.is_empty() {
+            ui.label(egui::RichText::new("Farben dieses Filaments").size(12.0).color(LABEL));
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(260.0);
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for (name, c) in official {
+                    let (r, rs) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+                    let sel = cur == *c;
+                    ui.painter().rect_filled(r.shrink(1.0), 11.0, Color32::from_rgb(c[0], c[1], c[2]));
+                    ui.painter().rect_stroke(r.shrink(1.0), 11.0, Stroke::new(if sel { 2.0_f32 } else { 1.0 }, if sel { SEL_BORDER } else { BORDER }), StrokeKind::Inside);
+                    if rs.on_hover_text(name.as_str()).clicked() {
+                        out = Some((*c, true));
+                    }
+                }
+            });
+            ui.add_space(4.0);
+        }
         ui.label(egui::RichText::new(tip).size(12.0).color(LABEL));
         ui.horizontal_wrapped(|ui| {
             ui.set_max_width(220.0);
@@ -3232,7 +3546,7 @@ fn color_button(ui: &mut egui::Ui, key: &str, cur: [u8; 3], tip: &str) -> Option
                 ui.painter().rect_filled(r.shrink(1.0), 4.0, Color32::from_rgb(c[0], c[1], c[2]));
                 ui.painter().rect_stroke(r.shrink(1.0), 4.0, Stroke::new(if sel { 2.0_f32 } else { 1.0 }, if sel { SEL_BORDER } else { BORDER }), StrokeKind::Inside);
                 if rs.on_hover_text(*name).clicked() {
-                    out = Some(*c);
+                    out = Some((*c, true));
                 }
             }
         });
@@ -3240,7 +3554,7 @@ fn color_button(ui: &mut egui::Ui, key: &str, cur: [u8; 3], tip: &str) -> Option
         ui.horizontal(|ui| {
             ui.label("Eigene Farbe");
             if ui.color_edit_button_srgb(&mut c).changed() {
-                out = Some(c);
+                out = Some((c, false));
             }
         });
     });

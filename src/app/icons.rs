@@ -535,6 +535,11 @@ pub enum Icon {
     PrStats,
     // Leiterplatte
     PcbGroup,
+    /// Werkzeuge ▸ Fertigung: Assembler, 3D-Druck (Slicer), CNC, Leiterplatte
+    FabAssembler,
+    FabPrint,
+    FabCnc,
+    FabPcb,
     PcbSchematic,
     PcbBoard,
     PcbSymbol,
@@ -1455,6 +1460,61 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, enabled: bool) {
             k.circle((14.0, 4.0), 1.4, GREEN, None);
         }
 
+        FabAssembler => {
+            // a part lowered onto its base and screwed down
+            k.iso_pal((8.0, 15.2), 6.0, 6.0, 3.0, [GTOP, GLEFT, GRIGHT, GLINE]);
+            k.iso_pal((8.0, 5.8), 2.6, 2.6, 2.4, [rgb(200, 226, 250), BLUE_L, rgb(110, 150, 210), BLUE]);
+            k.arrow((13.6, 0.8), (13.6, 6.0), 1.3, GREEN, 2.6);
+            k.path(&[(3.2, 4.6), (3.2, 8.6)], 1.3, DARK);
+            for y in [5.6f32, 6.8, 8.0] {
+                k.path(&[(2.4, y), (4.0, y - 0.5)], 0.8, MID);
+            }
+            k.circle((3.2, 3.4), 1.5, LIGHT, Some((0.9, DARK)));
+            k.path(&[(2.4, 3.4), (4.0, 3.4)], 0.9, DARK);
+        }
+        FabPrint => {
+            // nozzle printing the top layer of a part on the bed
+            k.path(&[(1.0, 1.6), (15.0, 1.6)], 1.3, MID);
+            k.poly(&[(6.2, 0.6), (9.8, 0.6), (9.8, 3.6), (6.2, 3.6)], DARK, None);
+            k.poly(&[(6.8, 3.6), (9.2, 3.6), (8.0, 5.8)], rgb(232, 120, 40), Some(rgb(150, 70, 20)));
+            k.poly(&[(1.2, 13.6), (14.8, 13.6), (14.8, 15.2), (1.2, 15.2)], rgb(212, 168, 64), Some(BROWN));
+            for (i, (y, x0, x1)) in [(12.0f32, 3.6f32, 12.4f32), (10.4, 4.2, 11.8), (8.8, 4.8, 11.2)].iter().enumerate() {
+                let c = if i % 2 == 0 { YL } else { YT };
+                k.poly(&[(*x0, *y), (*x1, *y), (*x1, *y + 1.6), (*x0, *y + 1.6)], c, Some(YO));
+            }
+            k.path(&[(5.4, 7.9), (8.0, 7.9)], 1.4, rgb(232, 120, 40));
+            k.circle((8.0, 6.6), 0.55, rgb(232, 120, 40), None);
+        }
+        FabCnc => {
+            // milling spindle cutting a groove into a block
+            k.iso_pal((8.0, 15.6), 6.4, 6.4, 3.0, [GTOP, GLEFT, GRIGHT, GLINE]);
+            k.poly(&[(8.0, 11.2), (12.9, 8.4), (13.7, 8.9), (8.8, 11.7)], rgb(120, 128, 138), None);
+            k.poly(&[(5.4, 0.4), (10.6, 0.4), (10.6, 4.4), (5.4, 4.4)], LIGHT, Some(MID));
+            k.poly(&[(6.4, 4.4), (9.6, 4.4), (9.6, 6.0), (6.4, 6.0)], MID, Some(DARK));
+            k.poly(&[(7.2, 6.0), (8.8, 6.0), (8.8, 10.8), (7.2, 10.8)], BLUE_L, Some(BLUE));
+            for y in [7.4f32, 8.8, 10.2] {
+                k.path(&[(7.2, y), (8.8, y - 0.7)], 0.8, BLUE);
+            }
+            for (c, r) in [((4.2f32, 9.4f32), 0.6f32), ((3.0, 7.6), 0.5), ((12.6, 6.2), 0.5)] {
+                k.circle(c, r, YR, None);
+            }
+        }
+        FabPcb => {
+            // board with a chip, copper traces and a via
+            k.poly(&[(1.2, 2.2), (14.8, 2.2), (14.8, 13.8), (1.2, 13.8)], GREEN, Some(GREEN_D));
+            let gold = rgb(226, 186, 82);
+            k.path(&[(11.4, 6.4), (13.0, 6.4), (13.0, 4.0)], 1.0, gold);
+            k.path(&[(4.6, 9.6), (3.0, 9.6), (3.0, 11.8)], 1.0, gold);
+            k.path(&[(11.4, 9.6), (12.6, 11.6)], 1.0, gold);
+            k.ring((13.0, 4.0), 0.9, 0.9, gold);
+            k.ring((3.0, 11.8), 0.9, 0.9, gold);
+            for y in [6.4f32, 8.0, 9.6] {
+                k.poly(&[(4.6, y - 0.4), (5.6, y - 0.4), (5.6, y + 0.4), (4.6, y + 0.4)], gold, None);
+                k.poly(&[(10.4, y - 0.4), (11.4, y - 0.4), (11.4, y + 0.4), (10.4, y + 0.4)], gold, None);
+            }
+            k.poly(&[(5.6, 5.4), (10.4, 5.4), (10.4, 10.6), (5.6, 10.6)], rgb(40, 44, 50), None);
+            k.circle((6.6, 6.4), 0.45, MID, None);
+        }
         PcbGroup | PcbBoard => {
             k.poly(&[(1.5, 3.0), (14.5, 3.0), (14.5, 13.5), (1.5, 13.5)], rgb(46, 128, 74), Some(rgb(24, 80, 44)));
             k.path(&[(4.0, 6.0), (8.0, 6.0), (10.5, 8.5), (12.5, 8.5)], 1.0, rgb(236, 178, 72));
@@ -3947,6 +4007,17 @@ pub fn for_feature(k: &crate::model::features::FeatureKind) -> Icon {
             BodyOp::Split => Icon::Trim,
             _ => Icon::Merge,
         },
+        F::Flex(d) => {
+            use crate::model::features::FlexOp;
+            match d.op {
+                FlexOp::Move => Icon::FlexMove,
+                FlexOp::Offset | FlexOp::Replace => Icon::FlexOffset,
+                FlexOp::Modify => Icon::FlexModify,
+                FlexOp::Remove => Icon::MoRemove,
+                FlexOp::Mirror => Icon::FlexSymmetry,
+                FlexOp::Pattern => Icon::Pattern,
+            }
+        }
         F::DatumPlane(_) => Icon::Plane,
         F::DatumAxis(_) => Icon::Axis,
         F::DatumPoint(_) => Icon::Point,

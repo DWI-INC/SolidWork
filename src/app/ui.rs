@@ -42,6 +42,10 @@ impl App {
         if cmd && pressed(egui::Key::N) {
             self.confirm_new();
         }
+        // ⌘, opens the settings like every Mac app
+        if cmd && pressed(egui::Key::Comma) {
+            self.open_settings(None);
+        }
         // Anzeigestil: Strg+1 … Strg+6
         if cmd && !typing {
             for (k, st) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6].into_iter().zip(Style::ALL) {
@@ -242,8 +246,12 @@ impl App {
                     });
                     let (sep, _) = ui.allocate_exact_size(vec2(5.0, 32.0), egui::Sense::hover());
                     ui.painter().line_segment([sep.center_top(), sep.center_bottom()], Stroke::new(1.0_f32, SEP));
-                    if icon_button(ui, Icon::Search, "Suchen", !self.creo.home, self.creo.search.is_some(), 18.0).clicked() {
-                        self.creo.search = Some(String::new());
+                    if icon_button(ui, Icon::Search, if self.creo.home { "Modelle auf diesem Mac suchen" } else { "Suchen" }, true, self.creo.search.is_some(), 18.0).clicked() {
+                        if self.creo.home {
+                            self.home_search();
+                        } else {
+                            self.creo.search = Some(String::new());
+                        }
                     }
                     if self.creo.home {
                         return;
@@ -414,7 +422,7 @@ impl App {
         if cmd && ctx.input(|i| i.key_pressed(egui::Key::O)) {
             self.open();
         }
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title("SolidWork".into()));
+        self.set_title(ctx, "SolidWork".into());
         self.title_bar(ctx);
         self.tab_strip(ctx);
         if !self.creo.ribbon_min_hidden() {
@@ -438,6 +446,7 @@ impl App {
         });
         self.file_menu_ui(ctx);
         self.dialogs(ctx);
+        self.home_windows(ctx);
         self.new_dialogs(ctx);
         self.open_dialog_ui(ctx);
         self.creo_file_ui(ctx);
@@ -467,6 +476,7 @@ impl eframe::App for App {
             }
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        self.trail_tick(ctx);
         if self.idea.is_some() {
             if let Some(path) = ctx.input(|input| input.raw.dropped_files.first().and_then(|file| file.path.clone())) {
                 let ext = path.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
@@ -500,7 +510,7 @@ impl eframe::App for App {
             return;
         }
         self.shortcuts(ctx);
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{} (Aktiv) - SolidWork", self.data.name)));
+        self.set_title(ctx, format!("{} (Aktiv) - SolidWork", self.data.name));
         let dropped: Vec<_> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         if !dropped.is_empty() && self.assembler_workspace() {
             self.queue_assembler_files(dropped);
@@ -516,6 +526,21 @@ impl eframe::App for App {
         }
 
         self.poll_preview(ctx);
+        self.poll_open(ctx);
+        if let Some(job) = &self.open_job {
+            // a large part is still being read and regenerated on its worker
+            if job.started.elapsed() > std::time::Duration::from_millis(150) {
+                let name = job.path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                egui::Area::new(egui::Id::new("open_job")).order(egui::Order::Foreground).anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)).interactable(false).show(ctx, |ui| {
+                    egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(format!("{} wird geöffnet …", name));
+                        });
+                    });
+                });
+            }
+        }
         self.sim_tick(ctx);
         self.print_tick(ctx);
         self.cnc_tick(ctx);
@@ -615,12 +640,20 @@ impl eframe::App for App {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        // demo scenes and screenshots never overwrite the user's settings
+        if std::env::var_os("FREO_DEMO").is_some() {
+            return;
+        }
         let list: Vec<String> = self.recent.iter().map(|p| p.display().to_string()).collect();
         if let Ok(s) = serde_json::to_string(&list) {
             storage.set_string("recent_files", s);
         }
         storage.set_string("browser_dir", self.browser_dir.display().to_string());
-        storage.set_string("background", self.creo.bg.key().to_string());
+        storage.set_string("background", self.creo.bg.key());
+        storage.set_string("home", self.creo.hm.settings_json());
+        if let Ok(s) = serde_json::to_string(&self.display_opts()) {
+            storage.set_string("model_display", s);
+        }
         storage.set_string("print3d", self.print.to_json());
         storage.set_string("cnc", self.cnc.to_json());
         storage.set_string("pcb", self.pcb.to_json());

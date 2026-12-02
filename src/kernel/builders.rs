@@ -627,7 +627,7 @@ pub fn round_section_curve(dist: Box<dyn Fn(V3, V3, V3, f64) -> (f64, f64)>, con
                     SectionCurve::C2(rho) => {
                         let rho = rho.clamp(0.05, 0.95);
                         let cp = [t1, t1 + (p - t1) * (rho * 0.5), t1 + (p - t1) * rho, t2 + (p - t2) * rho, t2 + (p - t2) * (rho * 0.5), t2];
-                        bezier(&cp, u)
+                        super::spline::bezier(&cp, u).expect("round section has control points")
                     }
                 }
             })
@@ -648,22 +648,6 @@ pub fn round_section_curve(dist: Box<dyn Fn(V3, V3, V3, f64) -> (f64, f64)>, con
     })
 }
 
-/// Point and derivative of a Bézier curve at `u`.
-fn bezier(cp: &[V3], u: f64) -> (V3, V3) {
-    let mut pts = cp.to_vec();
-    let n = pts.len() - 1;
-    let mut der = V3::ZERO;
-    for level in (1..=n).rev() {
-        if level == 1 {
-            der = (pts[1] - pts[0]) * n as f64;
-        }
-        for i in 0..level {
-            pts[i] = pts[i] * (1.0 - u) + pts[i + 1] * u;
-        }
-    }
-    (pts[0], der)
-}
-
 /// Circular round whose radius is computed per section: `radius(p, n1, n2, frac)`.
 pub fn round_section_by(radius: Box<dyn Fn(V3, V3, V3, f64) -> f64>, convex: bool) -> Section {
     Box::new(move |p, n1, n2, f1, f2, frac| {
@@ -680,52 +664,148 @@ pub fn chamfer_section_by(dist: Box<dyn Fn(V3, V3, V3, V3) -> (f64, f64)>, conve
     })
 }
 
-/// Material to take off a convex corner where three rounds of radius `r` meet, so that it
-/// becomes a sphere patch: the corner's parallelepiped (within r of all three faces) minus the
-/// ball touching all three. `normals` are the outward normals of the three faces.
-pub fn sphere_corner_tool(corner: V3, normals: [V3; 3], r: f64, tags: &mut TagAllocator, owner: u64) -> Option<Vec<CPolygon>> {
-    let solve = |d: [f64; 3]| -> Option<V3> {
-        // n_i . x = n_i . corner - d_i
-        let [a, b, c] = normals;
-        let det = a.dot(b.cross(c));
-        if det.abs() < 1e-6 {
-            return None;
-        }
-        let rhs = [a.dot(corner) - d[0], b.dot(corner) - d[1], c.dot(corner) - d[2]];
-        Some((b.cross(c) * rhs[0] + c.cross(a) * rhs[1] + a.cross(b) * rhs[2]) / det)
+/// Vertex blend where three rounds meet in a corner: the material to take off (convex corner)
+/// or to add (concave corner, `normals` negated) so the corner becomes one smooth patch that
+/// runs tangentially into all three rounds.
+///
+/// `normals` are the outward normals of the three faces on the side the tool fills, `radii[k]`
+/// the radius of the round along the edge between the two faces other than `k`. With equal
+/// radii the patch is the exact sphere octant touching all three faces; with unequal radii each
+/// face's distance runs smoothly from one round's radius to the other's (a setback blend) and
+/// the patch still meets every round along its arc with the round's own normal.
+///
+/// The patch is built on the same arc steps as the round sections (`ROUND_SEGMENTS`), so its
+/// border vertices lie exactly on the rounds' facet lines: no slivers, no seam lines.
+pub fn vertex_blend_tool(corner: V3, normals: [V3; 3], radii: [f64; 3], tags: &mut TagAllocator, owner: u64) -> Option<Vec<CPolygon>> {
+    let [n0, n1, n2] = normals;
+    let det = n0.dot(n1.cross(n2));
+    if det.abs() < 1e-6 || radii.iter().any(|r| !(*r > 0.0)) {
+        return None;
+    }
+    // the point at distance d[i] from face i (inside the faces' corner)
+    let solve = |d: [f64; 3]| -> V3 {
+        let rhs = [n0.dot(corner) - d[0], n1.dot(corner) - d[1], n2.dot(corner) - d[2]];
+        (n1.cross(n2) * rhs[0] + n2.cross(n0) * rhs[1] + n0.cross(n1) * rhs[2]) / det
     };
-    let centre = solve([r, r, r])?;
-    let m = r * 0.05;
-    let lo_hi = [-m, r];
-    let mut v = [V3::ZERO; 8];
-    for i in 0..8 {
-        v[i] = solve([lo_hi[i & 1], lo_hi[(i >> 1) & 1], lo_hi[(i >> 2) & 1]])?;
+    let nn = ROUND_SEGMENTS;
+    let slerp = |a: V3, b: V3, t: f64| -> V3 {
+        let ang = a.dot(b).clamp(-1.0, 1.0).acos();
+        if ang < 1e-9 {
+            return a;
+        }
+        (((1.0 - t) * ang).sin() * a + (t * ang).sin() * b) / ang.sin()
+    };
+    // direction on the spherical triangle n0 n1 n2 at grid point (i0, i1, i2), sum nn: exactly
+    // the round sections' slerp on the border
+    let dir = |i: [usize; 3]| -> V3 {
+        for k in 0..3 {
+            if i[k] == 0 {
+                let (a, b) = ((k + 1) % 3, (k + 2) % 3);
+                return safe_norm(slerp(normals[a], normals[b], i[b] as f64 / nn as f64), normals[a]);
+            }
+        }
+        let w = |x: usize| (std::f64::consts::FRAC_PI_2 * x as f64 / nn as f64).sin();
+        safe_norm(n0 * w(i[0]) + n1 * w(i[1]) + n2 * w(i[2]), n0)
+    };
+    // distance of the patch from face k: runs from one round's radius to the other's
+    let reach = |b: [f64; 3], k: usize| -> f64 {
+        let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+        // near the border b[j] = 0 (round j, between faces k and i) it is radii[j], and so on
+        let (wi, wj) = (b[j] * b[j], b[i] * b[i]);
+        if wi + wj < 1e-12 {
+            0.5 * (radii[i] + radii[j])
+        } else {
+            (wi * radii[i] + wj * radii[j]) / (wi + wj)
+        }
+    };
+    let point = |u: V3, b: [f64; 3]| -> V3 { solve([0, 1, 2].map(|k| reach(b, k) * (1.0 - u.dot(normals[k])))) };
+    let equal = (radii[0] - radii[1]).abs() < 1e-9 && (radii[0] - radii[2]).abs() < 1e-9;
+    // grid of the patch: index (i0, i1), i2 = nn - i0 - i1
+    let mut verts: Vec<Vec<CVertex>> = vec![];
+    for i0 in 0..=nn {
+        let mut row = vec![];
+        for i1 in 0..=nn - i0 {
+            let ii = [i0, i1, nn - i0 - i1];
+            let u = dir(ii);
+            let b = ii.map(|x| x as f64 / nn as f64);
+            let p = point(u, b);
+            // the surface normal: the direction itself on a sphere and on the border (where the
+            // patch takes over each round's own normal), else across the parametric tangents
+            let n = if equal || ii.contains(&0) {
+                u
+            } else {
+                let h = 1e-4;
+                let at = |db: [f64; 3]| {
+                    let bb = [b[0] + db[0], b[1] + db[1], b[2] + db[2]];
+                    let w = |x: f64| (std::f64::consts::FRAC_PI_2 * x).sin();
+                    let uu = safe_norm(n0 * w(bb[0]) + n1 * w(bb[1]) + n2 * w(bb[2]), n0);
+                    point(uu, bb)
+                };
+                let (ta, tb) = (at([h, 0.0, -h]) - at([-h, 0.0, h]), at([0.0, h, -h]) - at([0.0, -h, h]));
+                let c = ta.cross(tb);
+                safe_norm(if c.dot(u) < 0.0 { -c } else { c }, u)
+            };
+            // the tool's outside faces the material: its normals point against the patch's
+            row.push(CVertex { p, n: -n });
+        }
+        verts.push(row);
     }
     let tag = tags.next(owner);
-    let mut boxp = vec![];
-    for q in [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]] {
-        if let Some(p) = CPolygon::flat(&[v[q[0]], v[q[1]], v[q[2]], v[q[3]]], tag) {
-            boxp.push(p);
+    let mut polys = vec![];
+    let tri = |a: CVertex, b: CVertex, c: CVertex, polys: &mut Vec<CPolygon>| {
+        if let Some(mut q) = CPolygon::new(vec![a, b, c], tag) {
+            // away from the material, along the tool's normals
+            if q.plane.n.dot(a.n + b.n + c.n) < 0.0 {
+                q.flip();
+                for v in &mut q.v {
+                    v.n = -v.n;
+                }
+            }
+            polys.push(q);
         }
-    }
-    let boxp = orient_outward(boxp);
-    let tag2 = tags.next(owner);
-    let (nu, nv) = (48usize, 24usize);
-    let at = |i: usize, j: usize| {
-        let th = std::f64::consts::PI * j as f64 / nv as f64;
-        let ph = std::f64::consts::TAU * i as f64 / nu as f64;
-        let d = V3::new(th.sin() * ph.cos(), th.cos(), th.sin() * ph.sin());
-        CVertex { p: centre + d * r, n: d }
     };
-    let mut ball = vec![];
-    for j in 0..nv {
-        for i in 0..nu {
-            let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
-            ball.extend(csg::quad(a, b, c, d, tag2));
+    for i0 in 0..nn {
+        for i1 in 0..nn - i0 {
+            tri(verts[i0][i1], verts[i0 + 1][i1], verts[i0][i1 + 1], &mut polys);
+            if i1 + 1 < nn - i0 {
+                tri(verts[i0 + 1][i1], verts[i0 + 1][i1 + 1], verts[i0][i1 + 1], &mut polys);
+            }
         }
     }
-    let ball = orient_outward(ball);
-    Some(csg::subtract(&boxp, &ball))
+    // the patch's border, once round: (n0 -> n1) where i2 = 0, (n1 -> n2) where i0 = 0, (n2 -> n0) where i1 = 0
+    let mut border: Vec<(V3, V3)> = vec![];
+    for i1 in 0..nn {
+        border.push((verts[nn - i1][i1].p, -verts[nn - i1][i1].n));
+    }
+    for i2 in 0..nn {
+        border.push((verts[0][nn - i2].p, -verts[0][nn - i2].n));
+    }
+    for i0 in 0..nn {
+        border.push((verts[i0][0].p, -verts[i0][0].n));
+    }
+    // skirts: from the border straight out along the rounds' normals, past the faces; a cap
+    // far outside closes the tool
+    let reach_out = radii.iter().cloned().fold(0.0, f64::max);
+    let out: Vec<V3> = border.iter().map(|(p, n)| *p + *n * reach_out).collect();
+    let far = corner + safe_norm(n0 + n1 + n2, n0) * reach_out;
+    let tag2 = tags.next(owner);
+    let m = border.len();
+    let flat = |pts: [V3; 3], polys: &mut Vec<CPolygon>| {
+        if let Some(mut q) = CPolygon::flat(&pts, tag2) {
+            let c = (pts[0] + pts[1] + pts[2]) / 3.0;
+            if q.plane.n.dot(c - corner) < 0.0 {
+                q.flip();
+            }
+            polys.push(q);
+        }
+    };
+    for a in 0..m {
+        let b = (a + 1) % m;
+        flat([border[a].0, border[b].0, out[b]], &mut polys);
+        flat([border[a].0, out[b], out[a]], &mut polys);
+        flat([far, out[a], out[b]], &mut polys);
+    }
+    Some(orient_outward(polys))
 }
 
 pub fn chamfer_section(d1: f64, d2: f64, convex: bool) -> Section {

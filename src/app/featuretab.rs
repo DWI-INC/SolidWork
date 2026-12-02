@@ -402,6 +402,8 @@ impl App {
         let mut f = ed.feature.clone();
         let mut changed = false;
         let mut act = Act::None;
+        // Flexible Modellierung: grow the chosen faces to their island (false) / cut (true)
+        let mut flex_grow: Option<bool> = None;
         let pick = ed.pick;
         let pn = |s: &App, r: &Option<PlaneRef>| s.plane_name(r);
         // what surface and body features can refer to: earlier quilts, curves and bodies
@@ -1128,6 +1130,118 @@ impl App {
                     }
                     self.round_set = active;
                 }
+                FeatureKind::Flex(d) => {
+                    use crate::model::features::{FlexDir, FlexOp};
+                    let op = d.op;
+                    group(ui, "Referenzen", |ui| {
+                        stack(ui, |ui| {
+                            labeled(ui, "Flächen", |ui| {
+                                let text = if d.faces.is_empty() { "Flächen wählen".to_string() } else { format!("{} Fläche(n)", d.faces.len()) };
+                                if collector_req(ui, &text, pick == Some(PickTarget::Faces), d.faces.is_empty(), 150.0)
+                                    .on_hover_text("Klicken, dann Flächen im Modell anklicken (erneut klicken entfernt sie)")
+                                    .clicked()
+                                {
+                                    act = if pick == Some(PickTarget::Faces) { Act::PickOff } else { Act::Pick(PickTarget::Faces) };
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.add_space(46.0);
+                                let en = !d.faces.is_empty();
+                                if ui.add_enabled(en, egui::Button::new(RichText::new("+ Insel").size(11.5))).on_hover_text("Die Flächen zur ganzen Ausprägung ergänzen").clicked() {
+                                    flex_grow = Some(false);
+                                }
+                                if ui.add_enabled(en, egui::Button::new(RichText::new("+ Materialschnitt").size(11.5))).on_hover_text("Die Flächen zum ganzen Materialschnitt ergänzen").clicked() {
+                                    flex_grow = Some(true);
+                                }
+                            });
+                            if matches!(op, FlexOp::Replace | FlexOp::Mirror) {
+                                labeled(ui, if op == FlexOp::Mirror { "Spiegelebene" } else { "Zielebene" }, |ui| {
+                                    if collector_req(ui, &pn(self, &d.target), pick == Some(PickTarget::Plane), d.target.is_none(), 150.0).clicked() {
+                                        act = if pick == Some(PickTarget::Plane) { Act::PickOff } else { Act::Pick(PickTarget::Plane) };
+                                    }
+                                });
+                            }
+                        });
+                    });
+                    let dir_combo = |ui: &mut egui::Ui, id: &str, dir: &mut FlexDir| -> bool {
+                        let mut ch = false;
+                        egui::ComboBox::from_id_salt(id).width(130.0).selected_text(dir.name()).show_ui(ui, |ui| {
+                            for k in FlexDir::ALL {
+                                if ui.selectable_label(*dir == k, k.name()).clicked() && *dir != k {
+                                    *dir = k;
+                                    ch = true;
+                                }
+                            }
+                        });
+                        ch
+                    };
+                    match op {
+                        FlexOp::Move => {
+                            group(ui, "Verschieben", |ui| {
+                                stack(ui, |ui| {
+                                    labeled(ui, "Richtung", |ui| changed |= dir_combo(ui, "flex_dir", &mut d.dir));
+                                    labeled(ui, "Abstand", |ui| changed |= dim_field(ui, &mut d.distance, &vars, 70.0));
+                                });
+                            });
+                            group(ui, "Drehen", |ui| {
+                                stack(ui, |ui| {
+                                    labeled(ui, "Achse", |ui| {
+                                        let cur = d.rot_axis.map(|a| a.name()).unwrap_or("Keine Drehung");
+                                        egui::ComboBox::from_id_salt("flex_rot").width(130.0).selected_text(cur).show_ui(ui, |ui| {
+                                            if ui.selectable_label(d.rot_axis.is_none(), "Keine Drehung").clicked() && d.rot_axis.is_some() {
+                                                d.rot_axis = None;
+                                                changed = true;
+                                            }
+                                            for k in FlexDir::ALL {
+                                                if ui.selectable_label(d.rot_axis == Some(k), k.name()).clicked() && d.rot_axis != Some(k) {
+                                                    d.rot_axis = Some(k);
+                                                    changed = true;
+                                                }
+                                            }
+                                        });
+                                    });
+                                    ui.add_enabled_ui(d.rot_axis.is_some(), |ui| {
+                                        labeled(ui, "Winkel °", |ui| changed |= dim_field(ui, &mut d.angle, &vars, 70.0));
+                                    });
+                                });
+                            });
+                        }
+                        FlexOp::Offset => {
+                            group(ui, "Versatz", |ui| {
+                                stack(ui, |ui| {
+                                    labeled(ui, "Abstand", |ui| changed |= dim_field(ui, &mut d.distance, &vars, 70.0));
+                                    ui.label(RichText::new("positiv: nach außen").size(11.0).color(LABEL));
+                                });
+                            });
+                        }
+                        FlexOp::Modify => {
+                            let what = self.flex_modify_info(&d.faces);
+                            group(ui, "Geometrie", |ui| {
+                                stack(ui, |ui| {
+                                    ui.label(RichText::new(&what.0).size(11.5).color(LABEL));
+                                    labeled(ui, what.1, |ui| changed |= dim_field(ui, &mut d.distance, &vars, 70.0));
+                                });
+                            });
+                        }
+                        FlexOp::Pattern => {
+                            group(ui, "Muster", |ui| {
+                                stack(ui, |ui| {
+                                    labeled(ui, "Richtung", |ui| changed |= dir_combo(ui, "flex_pdir", &mut d.dir));
+                                    ui.horizontal(|ui| {
+                                        labeled(ui, "Anzahl", |ui| changed |= dim_field(ui, &mut d.count, &vars, 40.0));
+                                        labeled(ui, "Abstand", |ui| changed |= dim_field(ui, &mut d.distance, &vars, 60.0));
+                                    });
+                                });
+                            });
+                        }
+                        FlexOp::Remove => {
+                            group(ui, "Entfernen", |ui| {
+                                ui.label(RichText::new("Die Flächen verschwinden,\ndie Nachbarflächen schließen die Lücke.").size(11.5).color(LABEL));
+                            });
+                        }
+                        FlexOp::Replace | FlexOp::Mirror => {}
+                    }
+                }
                 FeatureKind::Shell(d) => {
                     group(ui, "Einstellungen", |ui| {
                         stack(ui, |ui| {
@@ -1599,6 +1713,14 @@ impl App {
                 }
             });
         });
+        if let (Some(cut), FeatureKind::Flex(d)) = (flex_grow, &mut f.kind) {
+            if let Some(t) = self.context.as_ref().map(|c| c.topo.clone()) {
+                if let Ok(seeds) = crate::model::flex::find_faces(&t, &d.faces) {
+                    let set = crate::model::flex::shape_faces(&t, &seeds, cut, false);
+                    d.faces = set.iter().filter(|&&i| crate::model::flex::significant(&t, i)).map(|&i| crate::model::flex::face_ref(&t, i)).collect();
+                }
+            }
+        }
         if f != ed.feature {
             let nf = f;
             self.update_editor(|x| *x = nf);

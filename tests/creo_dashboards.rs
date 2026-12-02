@@ -182,10 +182,11 @@ fn sphere_transition_makes_a_ball_corner() {
         m.into_iter().filter(|((a, b), n)| *n != 2 && (t.positions[*a] - t.positions[*b]).length() > 0.05).count()
     };
     assert_eq!(by_edge, 0, "open edges at the sphere corner");
-    // the standard transition is the plain intersection of the three rounds: it sticks out
+    // the standard transition blends three equal rounds into the same sphere corner (it used to
+    // be the plain intersection of the three rounds, with a spike)
     let (_, near, centre) = cube_corner("standard");
-    let worst = near.iter().map(|p| (*p - centre).length() - 6.0).fold(0.0, f64::max);
-    assert!(worst > 0.5, "standard corner should not be a sphere ({worst})");
+    let worst = near.iter().map(|p| ((*p - centre).length() - 6.0).abs()).fold(0.0, f64::max);
+    assert!(worst < 0.05, "standard corner vertices are up to {worst} off the sphere");
 }
 
 #[test]

@@ -330,12 +330,80 @@ impl App {
             }
             return;
         }
+        // FREO_DEMO=roundcorner:<all|unequal|pocket>[,zoom]: a 60 x 40 x 30 block whose edges
+        // are rounded so that three rounds meet in each corner (vertex blend)
+        if let Some(which) = scene.strip_prefix("roundcorner:") {
+            let mut m = ModelData::new_part("ECKE");
+            let FeatureKind::Extrude(mut e) = FeatureKind::new_extrude() else { unreachable!() };
+            e.plane = Some(PlaneRef::Datum(FRONT_ID));
+            e.sketch = Sketch::rect(60.0, 40.0, 0.0, 0.0);
+            e.depth = Dim::v(30.0);
+            m.features.push(feat(10, "Profil 1", FeatureKind::Extrude(e)));
+            if which.contains("pocket") {
+                let FeatureKind::Extrude(mut c) = FeatureKind::new_extrude() else { unreachable!() };
+                c.plane = Some(PlaneRef::Datum(FRONT_ID));
+                c.sketch = Sketch::rect(30.0, 20.0, 0.0, 0.0);
+                c.depth = Dim::v(15.0);
+                c.remove = true;
+                m.features.push(feat(11, "Tasche 1", FeatureKind::Extrude(c)));
+            }
+            self.data = m;
+            let r = regen::run(&self.data);
+            let FeatureKind::Round(mut rd) = FeatureKind::new_round() else { return };
+            rd.sets[0].radius = Dim::v(6.0);
+            let mut small = RoundSet::new(3.0);
+            small.radius = Dim::v(3.0);
+            for (i, c) in r.topo.chains.iter().enumerate() {
+                let vertical = (c.points[0].z - c.points.last().unwrap().z).abs() > 1.0;
+                if which.contains("pocket") {
+                    if !c.convex {
+                        rd.sets[0].edges.push(r.topo.edge_ref(i));
+                    }
+                } else if which.contains("unequal") && !vertical {
+                    small.edges.push(r.topo.edge_ref(i));
+                } else {
+                    rd.sets[0].edges.push(r.topo.edge_ref(i));
+                }
+            }
+            if !small.edges.is_empty() {
+                rd.sets.push(small);
+            }
+            self.data.features.push(feat(20, "Rundung 1", FeatureKind::Round(rd)));
+            self.regenerate(false);
+            self.fit_pending = true;
+            if which.contains("pocket") {
+                // the pocket opens on the back (z = 0): look at it from behind
+                self.camera.rot = glam::DQuat::from_axis_angle(glam::DVec3::Y, std::f64::consts::PI) * super::camera::StdView::Standard.rotation();
+            }
+            if which.contains("zoom") {
+                self.fit_pending = false;
+                let corner = if which.contains("pocket") { V3::new(-15.0, 10.0, 15.0) } else { V3::new(30.0, 20.0, 30.0) };
+                self.camera.target = if which.contains("pocket") { corner + V3::new(4.0, -4.0, -4.0) } else { corner - V3::new(4.0, 4.0, 4.0) };
+                self.camera.spin_center = self.camera.target;
+                self.camera.scale = 26.0;
+            }
+            return;
+        }
         // FREO_DEMO=print:<view> slices the bracket and shows the 3D-Druck preview
         if let Some(which) = scene.strip_prefix("print:") {
             self.data = bracket();
             self.add_vertical_rounds(15);
+            if which.contains("big") {
+                // a large print: Ø190 × 150 mm cylinder with gyroid infill (millions of moves)
+                let mut m = ModelData::new_part("GROSS");
+                let FeatureKind::Extrude(mut e) = FeatureKind::new_extrude() else { unreachable!() };
+                e.plane = Some(PlaneRef::Datum(TOP_ID));
+                e.sketch = Sketch::circle(95.0, 0.0, 0.0);
+                e.depth = Dim::v(150.0);
+                m.features.push(Feature { id: 10, name: "Profil 1".into(), suppressed: false, hidden: false, kind: FeatureKind::Extrude(e) });
+                self.data = m;
+            }
             self.regenerate(false);
             self.print_open();
+            if which.contains("big") {
+                self.print.settings.process.infill_pattern = crate::slicer::config::InfillPattern::Gyroid;
+                self.print.settings.process.infill_density = 0.25;
+            }
             self.fit_pending = true;
             self.print.settings.process.support = which.contains("support");
             self.print.zoff_open = which.contains("zoff");
@@ -348,6 +416,49 @@ impl App {
             }
             if which.contains("web") {
                 self.print_open_web();
+            }
+            // print:filament shows the spool at the printer; print:filamentanim<seconds> shows
+            // the spool swap (PLA Basic → PETG Basic) standing at that time
+            if which.contains("filament") {
+                use crate::app::filament_swap as fs;
+                self.print.in_printer = true;
+                let fils = crate::slicer::printers::filament_presets();
+                if let Some(mut f) = fils.iter().find(|f| f.name == "Bambu Lab PLA Basic").cloned() {
+                    if let Some(v) = fs::line_variants("PLA Basic").into_iter().find(|v| v.color.contains("Orange")).or_else(|| fs::line_variants("PLA Basic").into_iter().next()) {
+                        f.color = v.hex[0];
+                        f.spool = v.id.clone();
+                    }
+                    self.print.settings.filament = f;
+                }
+                if let Some(t) = which.split_once("filamentanim").and_then(|(_, s)| s.parse::<f32>().ok()) {
+                    if let Some(mut f) = fils.iter().find(|f| f.name == "Bambu Lab PETG Basic").cloned() {
+                        if let Some(v) = fs::line_variants("PETG Basic").into_iter().find(|v| v.color.contains("Blue")) {
+                            f.color = v.hex[0];
+                            f.spool = v.id.clone();
+                        }
+                        let old = self.print.settings.filament.clone();
+                        self.print_swap_filament(old, f);
+                        if let Some(a) = self.print.fil_anim.as_mut() {
+                            a.hold = Some(t);
+                        }
+                    }
+                }
+                self.fit_pending = true;
+                return;
+            }
+            // print:nozzle opens the nozzle picker for PLA-CF; print:nozzleanim<seconds> shows
+            // the swap animation standing at that time
+            if which.contains("nozzle") {
+                let cf = crate::slicer::printers::filament_presets().into_iter().find(|f| f.material == crate::slicer::config::Material::PlaCf);
+                if let Some(f) = cf {
+                    self.print.settings.filament = f;
+                }
+                if let Some(t) = which.split_once("nozzleanim").and_then(|(_, s)| s.parse::<f32>().ok()) {
+                    self.print_nozzle_start(crate::slicer::config::NozzleKind::Brass, crate::slicer::config::NozzleKind::RubyTip, Some(t));
+                } else {
+                    self.print_nozzle_check();
+                }
+                return;
             }
             if which.contains("prepare") {
                 return;
@@ -396,6 +507,64 @@ impl App {
         match scene {
             "home" => {
                 self.go_home();
+            }
+            // FREO_DEMO=delround:<file>:<feature name>: open the file, select the feature in the tree
+            // and on the face under the cursor, then delete it (the crash report of deleting a round)
+            s if s.starts_with("delround:") => {
+                let rest = &s[9..];
+                if let Some((file, name)) = rest.rsplit_once(':') {
+                    self.load(std::path::PathBuf::from(file));
+                    if let Some(id) = self.data.features.iter().find(|f| f.name == name).map(|f| f.id) {
+                        let faces = self.faces_of_feature(id);
+                        // what the window holds while the user works: hover, selection, mini toolbar
+                        self.hover = faces.last().map(|&f| Pick::Face(f));
+                        self.selection = faces.iter().map(|&f| Pick::Face(f)).collect();
+                        self.tree_selection = vec![id];
+                        if std::env::var_os("FREO_DEMO_ASK").is_some() {
+                            self.ask_delete_features(&[id]);
+                        } else {
+                            self.delete_features(&[id]);
+                        }
+                        eprintln!("DELROUND deleted {} -> {} features, errors {:?}", name, self.data.features.len(), self.result.errors);
+                    }
+                }
+            }
+            // FREO_DEMO=home:<servers|display|colors|session|nav> shows a Startseite dialog
+            s if s.starts_with("home:") => {
+                self.go_home();
+                match &s[5..] {
+                    "servers" => {
+                        self.creo.hm.servers = vec![
+                            super::home::Server { name: "Arbeitsverzeichnis".into(), addr: self.work_dir.display().to_string() },
+                            super::home::Server { name: "Schulserver".into(), addr: "smb://htl-server/cad".into() },
+                        ];
+                        self.creo.hm.server_dlg = Some(super::home::ServerDlg { sel: Some(0), ..Default::default() });
+                    }
+                    "display" => self.open_display_dialog(),
+                    "fenster" => {
+                        for (n, k) in [("BRACKET", super::home::SessionKind::Part), ("GETRIEBE", super::home::SessionKind::Assembly)] {
+                            let p = self.work_dir.join(format!("{}.pfprt", n.to_lowercase()));
+                            self.creo.hm.session.push(super::home::SessionItem { name: n.into(), kind: k, path: p });
+                        }
+                    }
+                    t if t.starts_with("trail=") => {
+                        self.start_trail(std::path::PathBuf::from(&t[6..]));
+                        self.windows.messages = true;
+                    }
+                    "colors" => self.open_colors_dialog(),
+                    "session" => {
+                        let p = self.work_dir.join("demo.pfprt");
+                        self.creo.hm.session.push(super::home::SessionItem { name: "DEMO".into(), kind: super::home::SessionKind::Part, path: p });
+                        self.open_session_dialog(true);
+                    }
+                    _ => {
+                        self.creo.hm.net_open = true;
+                        self.creo.hm.tree_open = true;
+                        if let Ok(h) = std::env::var("HOME") {
+                            self.creo.hm.tree_expanded.insert(std::path::PathBuf::from(h));
+                        }
+                    }
+                }
             }
             "findmodels" => {
                 self.go_home();
@@ -1224,6 +1393,21 @@ impl App {
                 }
                 Ok("shrinkwrap") => self.open_file_task(FileTask::Shrinkwrap),
                 Ok("auto_round") => self.auto_round(),
+                // Flexible Modellierung: the topmost face's island moved 10 mm, dashboard open
+                Ok("flexmove") => {
+                    let t = self.result.topo.clone();
+                    if let Some(f) = (0..t.faces.len()).filter(|&f| t.faces[f].planar && t.faces[f].normal.y > 0.99).max_by(|&a, &b| t.faces[a].offset.partial_cmp(&t.faces[b].offset).unwrap()) {
+                        self.selection = vec![Pick::Face(f)];
+                        self.flex_shape(false, false);
+                        self.flex_start(crate::model::features::FlexOp::Move);
+                        self.update_editor(|x| {
+                            if let FeatureKind::Flex(d) = &mut x.kind {
+                                d.dir = crate::model::features::FlexDir::X;
+                                d.distance = crate::model::features::Dim::v(10.0);
+                            }
+                        });
+                    }
+                }
                 Ok("surfaces") => self.demo_surfaces(),
                 Ok("phase2b") => self.demo_phase2b(),
                 Ok("paste") => {

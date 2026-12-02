@@ -5,7 +5,7 @@
 
 use super::camera::{Camera, StdView};
 use super::icons::{self, Icon};
-use super::ribbon::{group, group_drop, group_menu, large, menu_entry, menu_item, menu_row, menu_spacing, small, split, stack, theme::*, tiny};
+use super::ribbon::{group, group_drop, group_menu, large, menu_entry, menu_item, menu_row, menu_spacing, small, stack, theme::*};
 use super::*;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, RichText, Sense, Stroke};
 use std::path::{Path, PathBuf};
@@ -17,22 +17,37 @@ pub enum Background {
     Standard,
     White,
     Dark,
+    /// Systemfarbeffekt ▸ Benutzerdefiniert: gradient top and bottom colour
+    Custom([u8; 3], [u8; 3]),
 }
 
 impl Background {
     /// Name stored in the app settings, so the choice survives a restart.
-    pub fn key(self) -> &'static str {
+    pub fn key(self) -> String {
         match self {
-            Background::Standard => "standard",
-            Background::White => "white",
-            Background::Dark => "dark",
+            Background::Standard => "standard".into(),
+            Background::White => "white".into(),
+            Background::Dark => "dark".into(),
+            Background::Custom(t, b) => format!("custom-{:02x}{:02x}{:02x}-{:02x}{:02x}{:02x}", t[0], t[1], t[2], b[0], b[1], b[2]),
         }
     }
     pub fn from_key(k: &str) -> Option<Background> {
+        if let Some(rest) = k.strip_prefix("custom-") {
+            let (a, b) = rest.split_once('-')?;
+            let rgb = |h: &str| -> Option<[u8; 3]> {
+                if h.len() != 6 {
+                    return None;
+                }
+                let v = u32::from_str_radix(h, 16).ok()?;
+                Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
+            };
+            return Some(Background::Custom(rgb(a)?, rgb(b)?));
+        }
         [Background::Standard, Background::White, Background::Dark].into_iter().find(|b| b.key() == k)
     }
     pub fn colors(self) -> (Color32, Color32) {
         match self {
+            Background::Custom(t, b) => (Color32::from_rgb(t[0], t[1], t[2]), Color32::from_rgb(b[0], b[1], b[2])),
             Background::Standard => (Color32::from_rgb(69, 95, 123), Color32::from_rgb(159, 202, 231)),
             Background::White => (Color32::WHITE, Color32::WHITE),
             Background::Dark => (Color32::from_rgb(38, 42, 48), Color32::from_rgb(70, 76, 86)),
@@ -231,6 +246,10 @@ fn walk_models(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 
 /// External drives (SD card, USB stick) mounted under /Volumes.
 pub fn volumes() -> Vec<PathBuf> {
+    super::fscache::volumes(read_volumes)
+}
+
+fn read_volumes() -> Vec<PathBuf> {
     std::fs::read_dir("/Volumes")
         .map(|rd| {
             rd.flatten()
@@ -594,6 +613,10 @@ pub enum BrowsePurpose {
     DrawingModel,
     BomCsv(String),
     DrawingExport(String),
+    /// Traildatei abspielen
+    Trail,
+    /// Serververwaltung ▸ Hinzufügen ▸ Ordner
+    ServerFolder,
 }
 
 impl BrowsePurpose {
@@ -605,17 +628,20 @@ impl BrowsePurpose {
             BrowsePurpose::DrawingModel => "Modell für die Zeichnung",
             BrowsePurpose::BomCsv(_) => "Stückliste exportieren",
             BrowsePurpose::DrawingExport(_) => "Zeichnung exportieren",
+            BrowsePurpose::Trail => "Traildatei abspielen",
+            BrowsePurpose::ServerFolder => "Freigegebenen Ordner wählen",
         }
     }
     pub fn folders_only(&self) -> bool {
-        matches!(self, BrowsePurpose::WorkDir)
+        matches!(self, BrowsePurpose::WorkDir | BrowsePurpose::ServerFolder)
     }
     pub fn saving(&self) -> bool {
         matches!(self, BrowsePurpose::SaveAs(_) | BrowsePurpose::BomCsv(_) | BrowsePurpose::DrawingExport(_))
     }
     pub fn exts(&self) -> Vec<String> {
         match self {
-            BrowsePurpose::WorkDir => vec![],
+            BrowsePurpose::WorkDir | BrowsePurpose::ServerFolder => vec![],
+            BrowsePurpose::Trail => vec!["txt".into()],
             BrowsePurpose::SaveAs(SaveKind::Part) => vec!["pfprt".into()],
             BrowsePurpose::SaveAs(SaveKind::Assembly) => vec!["pfasm".into()],
             BrowsePurpose::SaveAs(SaveKind::Drawing) => vec!["pfdrw".into()],
@@ -627,7 +653,8 @@ impl BrowsePurpose {
     }
     fn type_label(&self) -> String {
         match self {
-            BrowsePurpose::WorkDir => "Ordner".into(),
+            BrowsePurpose::WorkDir | BrowsePurpose::ServerFolder => "Ordner".into(),
+            BrowsePurpose::Trail => "Traildatei (.txt)".into(),
             BrowsePurpose::Assemble => "Teil (SolidWork, STEP, STL, OBJ)".into(),
             BrowsePurpose::SaveAs(SaveKind::Part) => "SolidWork-Teil (.pfprt)".into(),
             BrowsePurpose::SaveAs(SaveKind::Assembly) => "SolidWork-Baugruppe (.pfasm)".into(),
@@ -639,7 +666,8 @@ impl BrowsePurpose {
     }
     fn ok_label(&self) -> &'static str {
         match self {
-            BrowsePurpose::WorkDir => "OK",
+            BrowsePurpose::WorkDir | BrowsePurpose::ServerFolder => "OK",
+            BrowsePurpose::Trail => "Abspielen",
             BrowsePurpose::Assemble => "Zusammenbauen",
             BrowsePurpose::DrawingModel => "Öffnen",
             _ => "Speichern",
@@ -727,6 +755,10 @@ pub struct UiState {
     pub mini_ui: super::minibar::MiniUi,
     /// Unterdrücken dialog while open
     pub suppress: Option<super::minibar::SuppressDlg>,
+    /// Startseite: session, servers, display and colour dialogs, trail files, quick access
+    pub hm: super::home::HomeUi,
+    /// Flexible Modellierung: Geometrieregel dialog
+    pub flexui: super::flex::FlexUi,
 }
 
 impl UiState {
@@ -781,33 +813,67 @@ impl App {
             if large(ui, Icon::WorkDir, "Arbeitsverzeichnis\nauswählen", true, false).clicked() {
                 self.pick_work_dir();
             }
-            large(ui, Icon::Erase, "Nicht angezeigte aus\nder Sitzung löschen", false, false);
+            if large(ui, Icon::Erase, "Nicht angezeigte aus\nder Sitzung löschen", true, self.creo.hm.session_dlg.as_ref().is_some_and(|d| d.erase))
+                .on_hover_text("Modelle, die in der Sitzung, aber in keinem Fenster angezeigt sind, aus dem Speicher löschen")
+                .clicked()
+            {
+                self.open_session_dialog(true);
+            }
         });
         group(ui, "Windchill", |ui| {
-            large(ui, Icon::Server, "Serververwaltung", false, false);
+            if large(ui, Icon::Server, "Serververwaltung", true, self.creo.hm.server_dlg.is_some()).on_hover_text("Dateiserver und gemeinsame Ordner registrieren und verbinden").clicked() {
+                self.creo.hm.server_dlg = if self.creo.hm.server_dlg.is_some() { None } else { Some(Default::default()) };
+            }
         });
         self.htl_open_group(ui);
         self.htl_display_group(ui);
+        use super::settings::SetPage;
+        let set_open = self.creo.hm.settings;
         let ((), t) = group_drop(ui, "Einstellungen", |ui| {
-            large(ui, Icon::ModelDisplay, "Modelldarstellung", false, false);
-            large(ui, Icon::SysColors, "Systemfarbeffekt", false, false);
+            if large(ui, Icon::ModelDisplay, "Modelldarstellung", true, set_open == Some(SetPage::Display)).on_hover_text("Standard-Darstellungsstil, Bezugsanzeige und Hintergrund").clicked() {
+                self.open_settings(Some(SetPage::Display));
+            }
+            if large(ui, Icon::SysColors, "Systemfarbeffekt", true, false).on_hover_text("Farben des Grafikfensters").clicked() {
+                self.open_settings(Some(SetPage::Display));
+            }
         });
         group_menu(ui, "home_settings", &t, |ui| {
-            if menu_item(ui, Icon::Options, "Maus- und Tastatursteuerung", true) {
-                self.windows.controls = true;
+            for pg in SetPage::ALL {
+                if menu_item(ui, Icon::Options, &format!("{} …", pg.name()), true) {
+                    self.open_settings(Some(pg));
+                }
             }
         });
         let ((), t) = group_drop(ui, "Dienstprogramme", |ui| {
-            large(ui, Icon::Trail, "Traildatei\nabspielen", false, false);
+            let playing = self.creo.hm.trail_play.is_some();
+            if large(ui, Icon::Trail, "Traildatei\nabspielen", true, playing)
+                .on_hover_text(if playing { "Wiedergabe läuft – klicken zum Abbrechen" } else { "Eine aufgezeichnete Traildatei (.txt) Befehl für Befehl wiederholen" })
+                .clicked()
+            {
+                if playing {
+                    self.creo.hm.trail_play = None;
+                    self.say("Traildatei-Wiedergabe abgebrochen.", MsgKind::Warning);
+                } else {
+                    self.pick_trail();
+                }
+            }
         });
         group_menu(ui, "home_utils", &t, |ui| {
             if menu_item(ui, Icon::Recent, "Meldungsprotokoll", true) {
                 self.windows.messages = true;
             }
+            if menu_item(ui, Icon::Open, "Ordner mit Traildateien zeigen", true) {
+                let d = super::home::trail_dir();
+                let _ = std::fs::create_dir_all(&d);
+                open_path(&d);
+            }
         });
         group(ui, "Anwendungen", |ui| {
-            if large(ui, Icon::Moldbase, "Expert\nMoldbase", !self.in_asm() && !self.result.topo.polys.is_empty(), self.apps.base_open).clicked() {
-                self.open_moldbase();
+            if large(ui, Icon::Moldbase, "Expert\nMoldbase", true, self.apps.base_open || self.creo.hm.after_open.is_some())
+                .on_hover_text("Formaufbau für ein Teil – zuerst das Teil wählen")
+                .clicked()
+            {
+                self.home_moldbase();
             }
         });
     }
@@ -832,6 +898,16 @@ impl App {
                 self.browser_dir = path.clone();
                 self.creo.keep_work_dir = keep_at_start;
                 self.say(format!("Arbeitsverzeichnis: {}{}", path.display(), if keep_at_start { " (auch beim nächsten Start)" } else { "" }), MsgKind::Success);
+                self.trail(format!("workdir {}", path.display()));
+            }
+            BrowsePurpose::Trail => self.start_trail(path),
+            BrowsePurpose::ServerFolder => {
+                let d = self.creo.hm.server_dlg.get_or_insert_with(Default::default);
+                d.adding = true;
+                if d.name.trim().is_empty() {
+                    d.name = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                }
+                d.addr = path.display().to_string();
             }
             BrowsePurpose::SaveAs(SaveKind::Part) => self.save_part_to(path),
             BrowsePurpose::SaveAs(SaveKind::Assembly) => self.asm_save_to(path),
@@ -944,21 +1020,11 @@ impl App {
                     egui::Frame::NONE.fill(Color32::from_rgb(245, 250, 253)).stroke(Stroke::new(1.0_f32, BORDER)).show(ui, |ui| {
                         ui.set_min_size(vec2(ui.available_width(), max_h));
                         let q = d.search.to_lowercase();
-                        let mut entries: Vec<(String, bool, PathBuf)> = std::fs::read_dir(&d.dir)
-                            .map(|rd| {
-                                rd.filter_map(|e| e.ok())
-                                    .map(|e| {
-                                        let p = e.path();
-                                        (e.file_name().to_string_lossy().to_string(), p.is_dir(), p)
-                                    })
-                                    .filter(|(n, dir, _)| {
+                        let mut entries: Vec<(String, bool, PathBuf)> = super::fscache::entries(&d.dir).iter().filter(|(n, dir, _)| {
                                         !n.starts_with('.')
                                             && (q.is_empty() || n.to_lowercase().contains(&q))
                                             && (*dir || d.purpose.folders_only() || exts.iter().any(|e| n.to_lowercase().ends_with(&format!(".{}", e))))
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default();
+                                    }).cloned().collect();
                         entries.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
                         egui::ScrollArea::vertical().id_salt("browse_list").auto_shrink([false, false]).max_height(max_h).show(ui, |ui| {
                             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -1138,9 +1204,19 @@ impl App {
     pub fn home_navigator(&mut self, ui: &mut egui::Ui) {
         nav_header(ui, self);
         ui.add_space(6.0);
-        ui.label(RichText::new("  ▾  Gemeinsame Ordner").strong().size(13.5).color(TEXT));
-        ui.add_space(4.0);
-        ui.spacing_mut().item_spacing.y = 0.0;
+        egui::ScrollArea::vertical().id_salt("home_nav_scroll").auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if super::home::section_title(ui, "Gemeinsame Ordner", !self.creo.hm.common_closed) {
+                self.creo.hm.common_closed = !self.creo.hm.common_closed;
+            }
+            if !self.creo.hm.common_closed {
+                self.home_common_rows(ui);
+            }
+            self.home_nav_extra(ui);
+        });
+    }
+
+    fn home_common_rows(&mut self, ui: &mut egui::Ui) {
         for (icon, label, path) in self.common_folders() {
             let (r, _) = Self::paint_row(ui, 1, icon, &label, TEXT, false, false, None);
             if let Some(p) = path.clone() {
@@ -1154,6 +1230,7 @@ impl App {
             if r.clicked() {
                 match (label.as_str(), path) {
                     ("Zuletzt aufgerufen", _) => self.file_menu = true,
+                    ("In Sitzung", _) => self.open_session_dialog(false),
                     (_, Some(p)) => {
                         self.browser_dir = p;
                         self.open_in(None);
@@ -1162,10 +1239,6 @@ impl App {
                 }
             }
         }
-        ui.add_space(8.0);
-        ui.label(RichText::new("  ▸  Netzwerk").strong().size(13.5).color(TEXT));
-        ui.add_space(6.0);
-        ui.label(RichText::new("  ▸  Ordnerstruktur").strong().size(13.5).color(TEXT));
     }
 
     // ---------------- extra ribbon tabs ----------------
@@ -1488,45 +1561,6 @@ impl App {
         self.annot3_ribbon_groups(ui);
     }
 
-    pub fn flex_ribbon(&mut self, ui: &mut egui::Ui) {
-        group(ui, "Formflächenauswahl", |ui| {
-            for n in ["Insel", "Inseln", "Materialschnitt", "Materialschnitte"] {
-                large(ui, Icon::Islands, n, false, false);
-            }
-        });
-        group(ui, "Suchen", |ui| {
-            stack(ui, |ui| {
-                tiny(ui, Icon::Search, "Geometrieregel", false, false, false);
-                tiny(ui, Icon::Search, "Suchen", false, false, false);
-            });
-        });
-        group(ui, "Transformieren", |ui| {
-            split(ui, Icon::FlexMove, "Verschieben", false, false);
-            large(ui, Icon::FlexOffset, "Versatz", false, false);
-            large(ui, Icon::FlexModify, "Analytische\nGeometrie ändern", false, false);
-            stack(ui, |ui| {
-                tiny(ui, Icon::FlexSymmetry, "Spiegeln", false, false, false);
-                tiny(ui, Icon::Pattern, "Ersetzen", false, false, false);
-                tiny(ui, Icon::Csys, "Bearbeiten", false, false, false);
-            });
-            stack(ui, |ui| {
-                tiny(ui, Icon::FlexModify, "Neu befestigen", false, false, false);
-                tiny(ui, Icon::FlexModify, "Formfläche ersetzen", false, false, false);
-            });
-        });
-        group(ui, "Erkennung", |ui| {
-            large(ui, Icon::Pattern, "Muster", false, false);
-            large(ui, Icon::FlexSymmetry, "Symmetrie", false, false);
-            split(ui, Icon::FlexRounds, "Rundungen/\nFasen", false, false);
-        });
-        group(ui, "KEs editieren", |ui| {
-            stack(ui, |ui| {
-                tiny(ui, Icon::EditDef, "Editieren", false, false, false);
-                tiny(ui, Icon::EditDims, "Bemaßungen", false, false, false);
-            });
-        });
-    }
-
     pub fn apps_ribbon(&mut self, ui: &mut egui::Ui) {
         self.apps_ribbon_ui(ui);
     }
@@ -1556,7 +1590,7 @@ impl App {
                     (Icon::BgDark, "Hintergrund Dunkel", Background::Dark),
                 ] {
                     if small(ui, ic, n, true, self.creo.bg == b).clicked() {
-                        self.creo.bg = b;
+                        self.set_background(b);
                     }
                 }
             });
@@ -1819,17 +1853,7 @@ impl App {
                             });
                         } else {
                             let q = d.search.to_lowercase();
-                            let mut entries: Vec<(String, bool, PathBuf)> = std::fs::read_dir(&d.dir)
-                                .map(|rd| {
-                                    rd.filter_map(|e| e.ok())
-                                        .map(|e| {
-                                            let p = e.path();
-                                            (e.file_name().to_string_lossy().to_string(), p.is_dir(), p)
-                                        })
-                                        .filter(|(n, dir, _)| !n.starts_with('.') && (*dir || d.kind.accepts(n)) && (q.is_empty() || n.to_lowercase().contains(&q)))
-                                        .collect()
-                                })
-                                .unwrap_or_default();
+                            let mut entries: Vec<(String, bool, PathBuf)> = super::fscache::entries(&d.dir).iter().filter(|(n, dir, _)| !n.starts_with('.') && (*dir || d.kind.accepts(n)) && (q.is_empty() || n.to_lowercase().contains(&q))).cloned().collect();
                             entries.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
                             egui::ScrollArea::vertical().id_salt("open_list").auto_shrink([false, false]).max_height(list_h).show(ui, |ui| {
                                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -2200,6 +2224,7 @@ impl App {
 
     fn run_fs_action(&mut self, ctx: &egui::Context) {
         if let Some(a) = self.creo.fs_action.take() {
+            super::fscache::invalidate();
             self.fs_do(a, Some(ctx));
         }
     }
@@ -2348,7 +2373,13 @@ impl App {
 
     /// Opening a STEP/STL/OBJ file: a new part holding the geometry as an import feature.
     pub fn open_neutral(&mut self, path: &Path) {
-        match Self::read_neutral(path) {
+        let read = Self::read_neutral(path);
+        self.open_neutral_read(path, read);
+    }
+
+    /// `open_neutral` with the file already read (on a worker, see `App::load`).
+    pub fn open_neutral_read(&mut self, path: &Path, read: Result<(ImportDef, String, String), String>) {
+        match read {
             Ok((def, _, note)) => {
                 let stem = path.file_stem().map(|s| s.to_string_lossy().to_uppercase()).unwrap_or_else(|| "IMPORT".into());
                 let name: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
@@ -2583,17 +2614,7 @@ impl App {
                     ui.add_space(6.0);
                     egui::Frame::NONE.fill(Color32::from_rgb(245, 250, 253)).stroke(Stroke::new(1.0_f32, BORDER)).show(ui, |ui| {
                         ui.set_min_size(vec2(ui.available_width(), max_h));
-                        let mut entries: Vec<(String, bool, PathBuf)> = std::fs::read_dir(&d.dir)
-                            .map(|rd| {
-                                rd.filter_map(|e| e.ok())
-                                    .map(|e| {
-                                        let p = e.path();
-                                        (e.file_name().to_string_lossy().to_string(), p.is_dir(), p)
-                                    })
-                                    .filter(|(n, dir, _)| !n.starts_with('.') && (*dir || n.to_lowercase().ends_with(&format!(".{}", ext))))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
+                        let mut entries: Vec<(String, bool, PathBuf)> = super::fscache::entries(&d.dir).iter().filter(|(n, dir, _)| !n.starts_with('.') && (*dir || n.to_lowercase().ends_with(&format!(".{}", ext)))).cloned().collect();
                         entries.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
                         egui::ScrollArea::vertical().id_salt("export_list").auto_shrink([false, false]).max_height(max_h).show(ui, |ui| {
                             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -2719,6 +2740,7 @@ impl App {
         self.annot3_windows(ctx);
         self.file_task_dialog(ctx);
         self.regen_manager(ctx);
+        self.rule_dialog(ctx);
     }
 }
 
@@ -2735,6 +2757,14 @@ pub fn nav_header(ui: &mut egui::Ui, app: &mut App) {
     if super::ribbon::icon_button(&mut child, Icon::FolderTab, "Ordner-Browser", true, app.nav_tab == NavTab::Browser || home, 20.0).clicked() {
         app.nav_tab = NavTab::Browser;
     }
+}
+
+/// Local "YYYY-MM-DD HH:MM:SS" of a UTC time in seconds.
+pub(super) fn local_stamp(utc: i64) -> String {
+    let t = utc + local_offset_secs(utc);
+    let (y, m, d) = civil_from_days(t.div_euclid(86_400));
+    let s = t.rem_euclid(86_400);
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", y, m, d, s / 3600, s % 3600 / 60, s % 60)
 }
 
 /// Seconds to add to a UTC time to get local time (time zone and daylight saving) at `utc`.
