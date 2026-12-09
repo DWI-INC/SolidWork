@@ -885,7 +885,8 @@ impl App {
         self.print.settings.filament = new.clone();
         self.print.colors = None;
         self.print.scene = None;
-        if changed && self.print.fil_anim.is_none() && self.print.nozzle_anim.is_none() {
+        // the swap plays in the printer only while "3D-Drucker" is on; off, the spool just changes
+        if changed && self.print.in_printer && self.print.fil_anim.is_none() && self.print.nozzle_anim.is_none() {
             if let Some(st) = self.print_fil_stage() {
                 self.print.in_printer = true;
                 self.print.fil_anim = Some(FilAnim::new(&old, &new, st));

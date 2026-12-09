@@ -45,6 +45,19 @@ impl Field {
         Field { x0, y0, cell, nx, ny, h: vec![top as f32; nx * ny], floor, top, bmax: vec![top as f32; bnx * bny], dirty: vec![false; bnx * bny], bnx, bny }
     }
 
+    /// Sets the cells for which `f(x, y)` (cell centre) gives a height.
+    pub fn set_heights(&mut self, f: impl Fn(f64, f64) -> Option<f32>) {
+        for j in 0..self.ny {
+            for i in 0..self.nx {
+                let (x, y) = self.center(i, j);
+                if let Some(h) = f(x, y) {
+                    self.h[j * self.nx + i] = h;
+                }
+            }
+        }
+        self.dirty.iter_mut().for_each(|d| *d = true);
+    }
+
     /// Cell size for a stock: about a million cells, at least 0.04 mm.
     pub fn cell_for(w: f64, d: f64) -> f64 {
         (w * d / 1.0e6).sqrt().max(0.04)

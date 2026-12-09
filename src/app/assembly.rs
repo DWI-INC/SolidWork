@@ -86,6 +86,8 @@ impl AsmSession {
 /// State of the File ▸ New dialog.
 pub struct NewDialog {
     pub idea: bool,
+    /// 2D-Konstruktion
+    pub draft: bool,
     pub assembly: bool,
     pub drawing: bool,
     pub name: String,
@@ -141,6 +143,8 @@ fn tree_copy(d: &AssemblyData) -> AssemblyData {
         components: d.components.clone(),
         next_id: d.next_id,
         wiring: d.wiring.clone(),
+        mechanism: d.mechanism.clone(),
+        welds: d.welds.clone(),
     }
 }
 
@@ -211,7 +215,7 @@ impl App {
         a.interference = None;
         a.assembler.bench = None;
         let factor = if a.exploded && a.place.is_none() { a.explode } else { 0.0 };
-        a.res = am::regen(&a.data, &mut a.cache, &am::RegenOpts { explode: factor, editing: None });
+        a.res = crate::model::weld::regen(&a.data, &mut a.cache, &am::RegenOpts { explode: factor, editing: None });
         // The solved placement becomes the stored one (as in Creo): a component whose parent is
         // later deleted or suppressed stays where it is instead of jumping back to where it was
         // first assembled, and the next solve starts from where it is shown.
@@ -839,6 +843,9 @@ impl App {
         };
         self.asm_commit(&label, |d| {
             d.components.retain(|c| !ids.contains(&c.id));
+            for id in &ids {
+                d.mechanism.remove_component(*id);
+            }
             for c in &mut d.components {
                 c.constraints.retain(|k| ![k.a, k.b].iter().flatten().any(|r| r.comp().map(|x| ids.contains(&x)).unwrap_or(false)));
             }
@@ -1726,6 +1733,8 @@ impl App {
             let mut keep = true;
             let mut ok = false;
             let mut x_open = true;
+            // Fertigung ▸ Formenbau (the mould design application)
+            let mut mfg = self.mould.new_mfg;
             egui::Window::new("Neu").title_bar(false).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, -60.0)).show(ctx, |ui| {
                 if super::creo::dialog_header(ui, "Neu") {
                     x_open = false;
@@ -1743,7 +1752,11 @@ impl App {
                     });
                 };
                 ui.horizontal_top(|ui| {
-                    let cur = if d.idea {
+                    let cur = if d.draft {
+                        4
+                    } else if mfg {
+                        5
+                    } else if d.idea {
                         3
                     } else if d.drawing {
                         2
@@ -1754,10 +1767,10 @@ impl App {
                     };
                     boxed(ui, "Typ", 175.0, &mut |ui| {
                         for (n, kind, en, icon) in [
-                            ("Skizze", 9, false, Icon::Sketch),
+                            ("2D-Konstruktion", 4, true, Icon::Fab2d),
                             ("Teil", 0, true, Icon::Part),
                             ("Baugruppe", 1, true, Icon::Assembly),
-                            ("Fertigung", 9, false, Icon::Mold),
+                            ("Fertigung", 5, true, Icon::Mold),
                             ("Zeichnung", 2, true, Icon::Drawing),
                             ("Format", 9, false, Icon::TitleBlock),
                             ("Notizbuch", 9, false, Icon::Note3d),
@@ -1770,32 +1783,48 @@ impl App {
                                 let l = ui.add_enabled(en, egui::Label::new(n).sense(egui::Sense::click()));
                                 if (r.clicked() || l.clicked()) && cur != kind {
                                     d.idea = kind == 3;
+                                    d.draft = kind == 4;
                                     d.assembly = kind == 1;
                                     d.drawing = kind == 2;
                                     d.name = match kind {
                                         1 => "asm0001",
                                         2 => "drw0001",
                                         3 => "idee0001",
+                                        4 => "konstr0001",
                                         _ => "prt0001",
                                     }
                                     .into();
                                     d.focus = true;
+                                    mfg = kind == 5;
+                                    if mfg {
+                                        d.name = "mfg0001".into();
+                                    }
                                 }
                             });
                         }
                     });
                     ui.add_space(8.0);
                     boxed(ui, "Untertyp", 205.0, &mut |ui| {
-                        let subs: &[&str] = if d.idea || d.drawing {
+                        let subs: &[&str] = if mfg {
+                            &["Formenbau", "Gussform", "NC-Baugruppe"]
+                        } else if d.idea || d.drawing || d.draft {
                             &[]
                         } else if d.assembly {
                             &["Konstruktion", "Austausch", "Prozessplan", "NC-Baugruppe"]
                         } else {
                             &["Volumenkörper", "Blech", "Massenelement", "Kabelbaum"]
                         };
+                        // Teil ▸ Blech opens the new part in the Blech application
+                        let part = !d.idea && !d.drawing && !d.assembly && !d.draft && !mfg;
+                        let blech_id = egui::Id::new("new_part_blech");
+                        let mut blech = part && ui.ctx().data(|m| m.get_temp::<bool>(blech_id)).unwrap_or(false);
                         for (i, s) in subs.iter().enumerate() {
-                            let _ = ui.add_enabled(i == 0, egui::RadioButton::new(i == 0, *s));
+                            let on = if part && i <= 1 { (i == 1) == blech } else { i == 0 };
+                            if ui.add_enabled(i == 0 || (part && i == 1), egui::RadioButton::new(on, *s)).clicked() {
+                                blech = i == 1;
+                            }
                         }
+                        ui.ctx().data_mut(|m| m.insert_temp(blech_id, blech));
                     });
                 });
                 ui.add_space(8.0);
@@ -1818,7 +1847,7 @@ impl App {
                     ui.end_row();
                 });
                 ui.add_space(6.0);
-                ui.add_enabled(!d.idea, egui::Checkbox::new(&mut d.template, "Standardschablone verwenden"));
+                ui.add_enabled(!d.idea && !d.draft, egui::Checkbox::new(&mut d.template, "Standardschablone verwenden"));
                 ui.add_space(6.0);
                 ui.separator();
                 ui.horizontal(|ui| {
@@ -1842,7 +1871,16 @@ impl App {
             if ok {
                 keep = false;
                 let name = d.name.trim().to_uppercase();
-                if d.drawing {
+                if d.draft {
+                    if !name.is_empty() {
+                        self.d2_new(&name);
+                    }
+                } else if mfg {
+                    if !name.is_empty() {
+                        self.trail(format!("new mould {}", name));
+                        self.mould_new(&name);
+                    }
+                } else if d.drawing {
                     if self.idea.is_some() && !self.confirm_discard() {
                         keep = true;
                     } else if !name.is_empty() {
@@ -1865,9 +1903,13 @@ impl App {
                         self.trail(format!("new part {}", name));
                         self.remember_in_session();
                         self.new_part_named(&name);
+                        if ctx.data(|m| m.get_temp::<bool>(egui::Id::new("new_part_blech"))).unwrap_or(false) {
+                            self.blech_open();
+                        }
                     }
                 }
             }
+            self.mould.new_mfg = mfg && keep && x_open;
             if keep && x_open {
                 self.new_dialog = Some(d);
             }

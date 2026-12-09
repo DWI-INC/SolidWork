@@ -355,6 +355,20 @@ fn rotate_to(c: &Contour, i: usize) -> Contour {
     c[i..].iter().chain(c[..i].iter()).cloned().collect()
 }
 
+/// A painted seam mark that reaches this loop on this layer: the loop's point nearest to it.
+fn painted_seam(c: &Contour, q: &Process, z: f64) -> Option<usize> {
+    q.paint
+        .iter()
+        .filter(|m| m.kind == PaintKind::Seam)
+        .filter_map(|m| {
+            let (at, r) = m.disc(z)?;
+            let (i, d) = (0..c.len()).map(|i| (i, poly::dist2(c[i], at))).min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())?;
+            (d <= (r + 0.5) * (r + 0.5)).then_some((i, d))
+        })
+        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+        .map(|(i, _)| i)
+}
+
 fn seam_index(c: &Contour, q: &Process, prev: &[Pt], pos: Pt, rng: &mut Rng) -> usize {
     let n = c.len();
     let back = || (0..n).max_by(|&i, &j| c[i][1].partial_cmp(&c[j][1]).unwrap()).unwrap_or(0);
@@ -792,7 +806,8 @@ pub fn plan(mesh: &Mesh, s: &Settings, prog: &Progress) -> Result<Plan, String> 
                         pts = fuzz(&pts, wl.closed, q.fuzzy_point_dist, q.fuzzy_thickness, &mut rng);
                     }
                     if wl.closed {
-                        let si = seam_index(&pts, q, &prev_seams, pos, &mut rng);
+                        let painted = if depth == 0 { painted_seam(&pts, q, z) } else { None };
+                        let si = painted.unwrap_or_else(|| seam_index(&pts, q, &prev_seams, pos, &mut rng));
                         pts = rotate_to(&pts, si);
                         if depth == 0 {
                             seams_here.push(pts[0]);

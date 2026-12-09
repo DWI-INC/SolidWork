@@ -6,7 +6,7 @@
 //! around the part to the bed (or onto the part). Both keep `xy` away from the part, `top_z`
 //! below and `bottom_z` above it, with dense interface layers right under the part.
 
-use super::config::{Process, SupportStyle};
+use super::config::{PaintKind, Process, SupportStyle};
 use super::poly::{self, Pt, Shape, Shapes};
 
 #[derive(Clone, Debug, Default)]
@@ -121,10 +121,12 @@ pub fn generate(slices: &[Shapes], heights: &[f64], q: &Process, w: f64) -> Supp
     if n < 2 {
         return SupportLayers { base, interface, tree, report: Report::default() };
     }
-    let (overhang, mut report) = analyse(slices, heights, q, w);
-    if !q.support {
+    let (mut overhang, mut report) = analyse(slices, heights, q, w);
+    let forced = q.paint.iter().any(|m| m.kind == PaintKind::Support);
+    if !q.support && !forced {
         return SupportLayers { base, interface, tree, report };
     }
+    apply_paint(&mut overhang, slices, heights, q);
     let h = q.layer_height.max(1e-3);
     let gap_top = if q.support_top_z <= 1e-6 { 0 } else { ((q.support_top_z / h).round() as usize).max(1) };
     let gap_bottom = if q.support_bottom_z <= 1e-6 { 0 } else { ((q.support_bottom_z / h).round() as usize).max(1) };
@@ -274,6 +276,45 @@ fn push_out(s: &Shapes, p: Pt, clear: f64, budget: f64) -> Option<Pt> {
     let out = [p[0] + dir[0] * need, p[1] + dir[1] * need];
     // a concave corner can push into another wall; accept only a clear result
     (signed_dist(s, out).0 >= clear * 0.5).then_some(out)
+}
+
+/// Painted marks: inside a "support" ball every part of a layer that does not rest on the layer
+/// below is supported (with support off, only those); inside a "block" ball nothing is.
+pub fn apply_paint(need: &mut [Shapes], slices: &[Shapes], heights: &[f64], q: &Process) {
+    if q.paint.is_empty() {
+        if !q.support {
+            need.iter_mut().for_each(|n| n.clear());
+        }
+        return;
+    }
+    let mut z = heights.first().copied().unwrap_or(0.0);
+    for i in 0..need.len() {
+        if i > 0 {
+            z += heights[i];
+        }
+        if !q.support {
+            need[i].clear();
+        }
+        if i == 0 {
+            continue;
+        }
+        for m in q.paint.iter().filter(|m| m.kind == PaintKind::Support) {
+            if let Some((c, r)) = m.disc(z) {
+                let free = poly::diff(&slices[i], &slices[i - 1]);
+                let add = poly::drop_small(poly::inter(&free, &vec![circle(c, r)]), 1e-3);
+                if !add.is_empty() {
+                    need[i] = poly::union(&need[i], &add);
+                }
+            }
+        }
+        for m in q.paint.iter().filter(|m| m.kind == PaintKind::Block) {
+            if let Some((c, r)) = m.disc(z) {
+                if !need[i].is_empty() {
+                    need[i] = poly::diff(&need[i], &vec![circle(c, r)]);
+                }
+            }
+        }
+    }
 }
 
 fn circle(c: Pt, r: f64) -> Shape {

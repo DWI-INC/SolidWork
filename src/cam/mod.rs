@@ -67,11 +67,14 @@ pub struct Op {
     /// overrides (feed mm/min, spindle rpm)
     pub feed: Option<f64>,
     pub rpm: Option<f64>,
+    /// roughing: adaptive clearing (small stepover, full flute depth, smoothed paths, faster feed)
+    #[serde(default)]
+    pub adaptive: bool,
 }
 
 impl Default for Op {
     fn default() -> Self {
-        Op { kind: OpKind::Rough, enabled: true, tool: 6, stepdown: None, stepover: None, leave: 0.3, feed: None, rpm: None }
+        Op { kind: OpKind::Rough, enabled: true, tool: 6, stepdown: None, stepover: None, leave: 0.3, feed: None, rpm: None, adaptive: false }
     }
 }
 
@@ -106,6 +109,100 @@ pub struct Setup {
     /// rapids stop this far above the material (mm)
     pub clearance: f64,
     pub ops: Vec<Op>,
+    /// second setup: what the first one left of the stock
+    #[serde(skip)]
+    pub carry: Option<std::sync::Arc<Carry>>,
+}
+
+/// What an earlier setup left of the stock, on a grid in the next setup's model coordinates
+/// (x, y): `through` marks the cells it cleared down to the part's bottom, where after turning
+/// over only the thin skin of `skin` mm is left on top, with air below it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Carry {
+    pub x0: f64,
+    pub y0: f64,
+    pub cell: f64,
+    pub nx: usize,
+    pub ny: usize,
+    pub through: Vec<bool>,
+    pub skin: f64,
+}
+
+impl Carry {
+    /// From a finished setup, for the part turned over about X (y → −y, z → −z).
+    pub fn flipped(out: &Output) -> Carry {
+        let f = &out.sim.field;
+        let w = out.job.wcs;
+        let (nx, ny) = (f.nx, f.ny);
+        let mut through = vec![false; nx * ny];
+        for j in 0..ny {
+            for i in 0..nx {
+                // row j (from the front) becomes row ny-1-j after turning over
+                through[(ny - 1 - j) * nx + i] = (f.h[j * nx + i] as f64) <= out.job.part_lo.z + 0.02;
+            }
+        }
+        let y_top = f.y0 + w.y + ny as f64 * f.cell;
+        Carry { x0: f.x0 + w.x, y0: -y_top, cell: f.cell, nx, ny, through, skin: out.job.part_lo.z - f.floor }
+    }
+
+    /// The cleared region as polygons in job coordinates (`wcs`: the job's origin in the model),
+    /// on a grid of about `step` mm; a coarse cell counts only when all its cells are cleared.
+    pub fn air(&self, wcs: DVec3, step: f64) -> Vec<Vec<Vec<[f64; 2]>>> {
+        let k = ((step / self.cell).round() as usize).max(1);
+        let (cx, cy) = (self.nx.div_ceil(k), self.ny.div_ceil(k));
+        let full = |ci: usize, cj: usize| {
+            for j in cj * k..((cj + 1) * k).min(self.ny) {
+                for i in ci * k..((ci + 1) * k).min(self.nx) {
+                    if !self.through[j * self.nx + i] {
+                        return false;
+                    }
+                }
+            }
+            true
+        };
+        let mut rects = vec![];
+        let c = self.cell * k as f64;
+        for cj in 0..cy {
+            let mut ci = 0;
+            while ci < cx {
+                if !full(ci, cj) {
+                    ci += 1;
+                    continue;
+                }
+                let start = ci;
+                while ci < cx && full(ci, cj) {
+                    ci += 1;
+                }
+                let (x0, x1) = (self.x0 + start as f64 * c - wcs.x, self.x0 + ci as f64 * c - wcs.x);
+                let (y0, y1) = (self.y0 + cj as f64 * c - wcs.y, self.y0 + (cj + 1) as f64 * c - wcs.y);
+                // a hair of overlap so neighbouring rows merge
+                rects.push(vec![vec![[x0, y0 - 1e-4], [x1, y0 - 1e-4], [x1, y1 + 1e-4], [x0, y1 + 1e-4]]]);
+            }
+        }
+        crate::slicer::poly::union_all(&[&rects])
+    }
+
+    /// Cut through at the model point (x, y)?
+    pub fn through_at(&self, x: f64, y: f64) -> bool {
+        let i = ((x - self.x0) / self.cell).floor();
+        let j = ((y - self.y0) / self.cell).floor();
+        i >= 0.0 && j >= 0.0 && (i as usize) < self.nx && (j as usize) < self.ny && self.through[j as usize * self.nx + i as usize]
+    }
+
+    pub fn share(&self) -> f64 {
+        self.through.iter().filter(|t| **t).count() as f64 / self.through.len().max(1) as f64
+    }
+}
+
+/// The stock at the start of a setup: a full block, less what an earlier setup cut through.
+pub fn stock_field(job: &Job, s: &Setup) -> field::Field {
+    let size = job.stock_size();
+    let cell = field::Field::cell_for(size.x, size.y);
+    let f = field::Field::new(job.stock_lo.x, job.stock_lo.y, job.stock_hi.x, job.stock_hi.y, job.stock_lo.z, job.stock_hi.z, cell);
+    // the height field holds the top of the stock only: the skin left by an earlier setup is
+    // still on top there, so the field starts full and the toolpaths skip the air below it
+    let _ = s;
+    f
 }
 
 impl Default for Setup {
@@ -118,6 +215,7 @@ impl Default for Setup {
             margin_xy: 3.0,
             margin_top: 1.0,
             margin_bottom: 2.0,
+            carry: None,
             origin: Origin::FrontLeftTop,
             safe_z: 10.0,
             clearance: 2.0,
@@ -254,6 +352,21 @@ pub fn cutting(t: &Tool, m: &Material, mc: &Machine) -> (Cutting, Vec<String>) {
     let ae = (m.ae_k * d * if rig > 1.0 { 1.3 } else { 1.0 }).clamp(0.05 * d, 0.5 * d);
     let plunge = (feed * 0.3).max(10.0);
     (Cutting { rpm, feed, plunge, ap, ae, ramp: m.ramp }, notes)
+}
+
+/// Cutting data for adaptive clearing (HSM): a thin radial cut (about a tenth of the diameter)
+/// at up to two diameters' depth, and the feed raised for chip thinning, so the cutter works
+/// with its whole flute length at an even load instead of slotting with the tip.
+pub fn adaptive(c: &Cutting, t: &Tool, mc: &Machine) -> Cutting {
+    let d = t.diameter.max(0.1);
+    let rig = mc.rigidity();
+    let ae = (d * if rig < 1.0 { 0.08 } else { 0.12 }).max(0.05);
+    let ap = (2.0 * d * rig.min(1.0)).min(t.flute_length * 0.8).max(c.ap);
+    // chip thinning: at ae < D/2 the real chip is thinner than the feed per tooth
+    let k = ae / d;
+    let thin = (1.0 / (2.0 * (k * (1.0 - k)).sqrt())).clamp(1.0, 2.0);
+    let feed = (c.feed * thin).min(mc.feed_max);
+    Cutting { ae, ap, feed, plunge: c.plunge, rpm: c.rpm, ramp: c.ramp }
 }
 
 /// The part in the work coordinate system (Z0 = stock top) and the stock around it.

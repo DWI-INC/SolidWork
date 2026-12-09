@@ -333,3 +333,54 @@ pub fn ipc2581(b: &Board, name: &str) -> String {
     let _ = writeln!(s, r#"</IPC-2581>"#);
     s
 }
+
+/// Everything a board house needs to make and assemble the board, ready to zip: Gerber and
+/// drill files, the job file, BOM, pick-and-place and a short read-me with the board data.
+/// Returns the files and warnings (DRC errors, parts without footprint …).
+pub fn order_package(pr: &super::Project, name: &str) -> (Vec<(String, String)>, Vec<String>) {
+    let b = &pr.board;
+    let mut files: Vec<(String, String)> = super::gerber::fab_files(b, name).into_iter().map(|(n, t)| (format!("gerber/{}", n), t)).collect();
+    files.push((format!("gerber/{}-job.gbrjob", name), job_file(b, name)));
+    files.push((format!("bestueckung/{}-BOM.csv", name), super::bom::csv(&pr.schematic)));
+    files.push((format!("bestueckung/{}-CPL.csv", name), pos_csv(b)));
+    files.push((format!("bestueckung/{}-top.pos", name), pos_file(b, Some(true))));
+    if b.footprints.iter().any(|f| f.bottom) {
+        files.push((format!("bestueckung/{}-bottom.pos", name), pos_file(b, Some(false))));
+    }
+    let mut warn = vec![];
+    let v = super::drc::run(b, None);
+    let errs = super::drc::errors(&v);
+    if errs > 0 {
+        warn.push(format!("DRC meldet {} Fehler – vor der Bestellung beheben.", errs));
+    }
+    let unrouted = b.ratsnest().len();
+    if unrouted > 0 {
+        warn.push(format!("{} Verbindungen sind noch nicht verlegt.", unrouted));
+    }
+    let placed: std::collections::HashSet<&str> = b.footprints.iter().map(|f| f.reference.as_str()).collect();
+    let missing: Vec<String> = super::bom::lines(&pr.schematic).iter().flat_map(|l| l.refs.iter().cloned()).filter(|r| !placed.contains(r.as_str())).collect();
+    if !missing.is_empty() {
+        warn.push(format!("Nicht auf der Platine: {}.", missing.join(", ")));
+    }
+    let (w, h) = b.size().map(|(lo, hi)| (hi.x - lo.x, hi.y - lo.y)).unwrap_or((0.0, 0.0));
+    let holes = b.footprints.iter().flat_map(|f| f.fp.pads.iter()).filter(|p| p.drill > 0.0).count() + b.vias.len();
+    let smd = b.footprints.iter().filter(|f| f.fp.smd()).count();
+    let mut readme = format!(
+        "Bestellpaket {name}\n\nPlatine: {w:.1} × {h:.1} mm, {} Lagen, {:.1} mm dick\nKleinste Leiterbahn: {:.2} mm, Abstand: {:.2} mm\nBohrungen: {holes}\nBauteile: {} ({smd} SMD)\n\n\
+gerber/       – Gerber RS-274X, Excellon-Bohrdaten und Gerber-Job-Datei: als ZIP beim Leiterplattenhersteller hochladen\n\
+bestueckung/  – Stückliste (BOM) und Bestückungsdaten (CPL/.pos) für die SMD-Bestückung\n",
+        b.layers,
+        b.thickness,
+        b.tracks.iter().map(|t| t.width).fold(f64::MAX, f64::min).min(b.rules.track),
+        b.rules.clearance,
+        b.footprints.len(),
+    );
+    if !warn.is_empty() {
+        readme.push_str("\nHinweise:\n");
+        for x in &warn {
+            readme.push_str(&format!("- {}\n", x));
+        }
+    }
+    files.push(("LIESMICH.txt".into(), readme));
+    (files, warn)
+}

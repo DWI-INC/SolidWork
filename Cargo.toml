@@ -1,6 +1,6 @@
 [package]
 name = "solidwork"
-version = "1.2.0-beta.1"
+version = "1.4.0-beta.1"
 edition = "2021"
 description = "Creo-style parametric 3D CAD for macOS, written in Rust"
 license = "MIT"
@@ -27,6 +27,14 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 i_overlay = "9.1"
 # Sparse Cholesky and symmetric eigendecomposition for Live Simulation
 faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg"] }
+# 2D-Konstruktion: the CADCraft engine (MIT OR Apache-2.0), vendored in vendor/cadcraft (see NOTICE there)
+cadcraft-geom = { workspace = true }
+cadcraft-color = { workspace = true }
+cadcraft-doc = { workspace = true }
+cadcraft-engine = { workspace = true }
+cadcraft-render = { workspace = true }
+cadcraft-io = { workspace = true }
+cadcraft-constraints = { workspace = true }
 
 [build-dependencies]
 winresource = "0.1"
@@ -50,3 +58,56 @@ opt-level = 2
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+# The CADCraft engine crates (vendor/cadcraft, MIT OR Apache-2.0) are workspace members so their
+# manifests stay as upstream wrote them. `cargo build`/`cargo test` still default to SolidWork only.
+[workspace]
+members = [".", "vendor/cadcraft/crates/*"]
+default-members = ["."]
+
+[workspace.package]
+version = "0.21.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+cadcraft-geom = { path = "vendor/cadcraft/crates/geom" }
+cadcraft-color = { path = "vendor/cadcraft/crates/color" }
+cadcraft-doc = { path = "vendor/cadcraft/crates/doc" }
+cadcraft-constraints = { path = "vendor/cadcraft/crates/constraints" }
+cadcraft-fonts = { path = "vendor/cadcraft/crates/fonts" }
+cadcraft-render = { path = "vendor/cadcraft/crates/render" }
+cadcraft-io = { path = "vendor/cadcraft/crates/io" }
+cadcraft-engine = { path = "vendor/cadcraft/crates/engine" }
+# Shared Craft libraries (Apache-2.0 / MIT), pinned to the revision CADCraft uses. No craft-dwg.
+craft-dxf = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+craft-shx = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+craft-image-codecs = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+craft-mime = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+craft-svg = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+craft-docpath = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+craft-pdf = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21", default-features = false }
+craft-font-catalog = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21", default-features = false }
+craft-csv = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+thiserror = "2"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+kurbo = "0.13"
+log = "0.4"
+rayon = "1"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
+lyon_tessellation = "1.0.22"
+skrifa = "0.50"
+harfrust = "0.16"
+unicode-bidi = "0.3.18"
+icu_segmenter = { version = "~2.3", default-features = false, features = ["compiled_data", "lstm"] }
+encoding_rs = "0.8.35"
+
+# craft-pdf's PDF backends, pinned like CADCraft does (Cargo applies only root patches).
+[patch.crates-io]
+krilla = { version = "=0.8.2", git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }
+hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21" }

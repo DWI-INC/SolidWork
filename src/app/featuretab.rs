@@ -19,7 +19,7 @@ enum Act {
 }
 
 /// Numeric/expression field with Creo's white box; red text when the expression is invalid.
-fn dim_field(ui: &mut egui::Ui, d: &mut Dim, vars: &Vars, width: f32) -> bool {
+pub(crate) fn dim_field(ui: &mut egui::Ui, d: &mut Dim, vars: &Vars, width: f32) -> bool {
     let ok = d.eval(vars).is_ok();
     let mut te = egui::TextEdit::singleline(&mut d.0).desired_width(width).font(FontId::proportional(12.5));
     if !ok {
@@ -129,7 +129,7 @@ pub(crate) fn collector_req(ui: &mut egui::Ui, text: &str, active: bool, missing
 }
 
 /// Dashboard group as in Creo 10: bold title on top, controls below, separator on the right.
-fn group<R>(ui: &mut egui::Ui, title: &str, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub(crate) fn group<R>(ui: &mut egui::Ui, title: &str, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let out = ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
         let font = FontId::proportional(13.0);
@@ -173,7 +173,7 @@ fn default_orientation(r: &crate::model::regen::RegenResult, frame: &Frame) -> O
     None
 }
 
-fn labeled<R>(ui: &mut egui::Ui, label: &str, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub(crate) fn labeled<R>(ui: &mut egui::Ui, label: &str, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.horizontal(|ui| {
         ui.label(RichText::new(label).size(11.5).color(LABEL));
         f(ui)
@@ -1129,6 +1129,16 @@ impl App {
                         });
                     }
                     self.round_set = active;
+                }
+                FeatureKind::Sheet(d) => {
+                    let (c, a) = self.blech_dashboard(ui, d, &vars, pick);
+                    changed |= c;
+                    if let Some(t) = a {
+                        act = match t {
+                            Some(t) => Act::Pick(t),
+                            None => Act::PickOff,
+                        };
+                    }
                 }
                 FeatureKind::Flex(d) => {
                     use crate::model::features::{FlexDir, FlexOp};

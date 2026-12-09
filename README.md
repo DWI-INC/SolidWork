@@ -59,7 +59,8 @@ the German label where it helps to find the command.
 - **Status bar**: message area, regeneration status, placement status, selection count and selection filter
 - The **Neu** dialog for parts, assemblies, drawings and Idea pages, **Datei öffnen** dialog with preview and file operations, and the **Create Component** dialog
 - Drop-down menus are as wide as their text and slightly rounded
-- Flexible Modellierung and some commands on Anwendungen and HTL are shown for layout parity but greyed out (see [Scope](#scope-compared-with-creo))
+- **Flexible Modellierung** works on any part, imported STEP geometry included: Fläche verschieben (values or a drag handle), Versatz, Analytisch ändern (hole radius, plane position), Spiegeln, Formfläche ersetzen, Entfernen (rounds, chamfers, holes, bosses, pockets), Geometriemuster, and shape-surface selection (Insel, Materialschnitt, Rundungskette, Geometrieregel); each edit is a regenerating feature in the model tree and the neighbouring faces are healed so the solid stays closed
+- Some commands on Anwendungen and HTL are shown for layout parity but greyed out (see [Scope](#scope-compared-with-creo))
 
 ## Download
 
@@ -106,6 +107,24 @@ sign it ad hoc so macOS starts it:
 ```bash
 codesign --force --deep -s - /Applications/SolidWork.app
 ```
+
+On macOS, `scripts/package-macos.sh` builds `SolidWork.app` with `scripts/bundle.sh`, signs it ad hoc
+and wraps it in `dist/SolidWork-<version>-macos-<arch>.dmg`: a disk image with the app, an
+`Applications` link and a background that shows where to drag it (drawn in
+`packaging/macos/dmg-background.svg`). It also writes the bare programs as
+`dist/solidwork-<version>-macos-<arch>.tar.gz`.
+
+```bash
+./scripts/package-macos.sh               # this Mac's architecture (arm64 or x64)
+./scripts/package-macos.sh --universal   # one app for Apple Silicon and Intel, joined with lipo
+./scripts/package-macos.sh --arch x64    # Intel build on an Apple Silicon Mac
+```
+
+The Finder window layout is set through AppleScript; the first run asks to let the terminal
+control Finder (`NO_LAYOUT=1` skips this). To notarise, set `SIGN_IDENTITY` to a
+"Developer ID Application" certificate and `APPLE_ID`, `TEAM_ID` and `APP_PASSWORD`
+(an app-specific password); the script then submits the image with `xcrun notarytool` and
+staples the ticket. Without those variables it does not contact Apple.
 
 On Linux, `scripts/package-linux.sh` packs the release build into a `.deb`, an `.rpm`, an
 AppImage and a `.tar.gz` in `dist/`. The release workflow in `.github/workflows/release.yml`
@@ -353,6 +372,7 @@ The solvers and numerical exports use 64-bit floating point (about 15–16 signi
 
 - In *Slicer*, select the printer, filament and print profile. Step through the sliced layers to inspect walls, infill and supports before exporting G-code.
 - In *CNC*, set the machine, stock and work origin. Play back the toolpaths to see the remaining stock and inspect any reported collisions before exporting NC code.
+- In *Formenbau* (also Datei ▸ Neu ▸ Fertigung ▸ Formenbau), take the open part (or a part, STEP or STL file) as reference model, set the shrinkage (isotropic or per axis) and the workpiece allowance, and pick the pull direction. The draft analysis colours every face by its draft and marks undercuts; the parting line follows the outer silhouette and the parting surface runs through it to the workpiece edge. Sprue, runner, gate and cooling bores are optional. *Volumen teilen* splits the workpiece minus part and feed system into cavity and core (on a worker thread), *Form öffnen* moves the halves apart, and both halves export as STL or STEP.
 
 | FDM layer preview | CNC stock simulation |
 | --- | --- |
@@ -482,12 +502,47 @@ FREO_DEMO=sim:structural FREO_SHOT=sim.png FREO_EXIT=1 cargo run --release
 FREO_DEMO=sketch FREO_DEMO_POPUP=palette:8 FREO_SHOT=palette.png FREO_EXIT=1 cargo run --release
 ```
 
+## Mechanismus
+
+In an assembly, *Anwendungen ▸ Mechanismus* opens the Mechanismus tab. Components connected by
+joints (Stift, Schieber, Zylinder, Kugel, Starr, Planar) become moving bodies; components declared
+ground stay where their placement constraints put them. Gear pairs (including rack and pinion) and
+cam pairs with a roller follower couple the joints, and every joint axis can have limits. Servo
+motors drive a joint axis by position or velocity (constant, ramp, sine or table). *Ziehen* moves
+bodies along their free motion with the mouse or with one slider per joint axis. The kinematic
+analysis steps through time, solves all closed loops together, stops at joint limits, checks
+interference between parts and records an animation that *Wiedergabe* plays back on a timeline.
+*Messungen* plots position, velocity and acceleration of body points, joint axes and distances.
+Connections, motors, analyses, measures and results are saved in the `.pfasm` file.
+
+```bash
+FREO_DEMO=mech:play FREO_SHOT=mech.png FREO_EXIT=1 cargo run --release   # also ribbon, tree, joint, motor, analysis, measures, drag
+cargo test --test mechanism
+```
+
 ## Scope compared with Creo
 
 SolidWork reimplements the core part-modelling, assembly, drawing, annotation and live-simulation
-workflow. It does not include Creo's sheet metal, mechanisms, mould and weld applications or
-flexible modelling; the Flexible Modellierung tab and some Anwendungen and HTL commands are
-shown greyed out. Native Creo files cannot be read (use STEP).
+workflow, together with these applications:
+
+- **Mechanismus** (Anwendungen ▸ Mechanismus): joints, servo motors, motion analysis, playback,
+  interference checks and measures in assemblies.
+- **Schweißen** (Anwendungen ▸ Schweißen): weld seams on assembly edges with seam geometry,
+  filler, time, cost and a strength check after EN 1993-1-8.
+- **Blech** (Anwendungen ▸ Blech, or Neu ▸ Teil ▸ Blech): Primärwand with thickness, bend radius
+  and K-factor, Flansch (length inside/outside/to the tangent, angle, insets, rectangular or round
+  Freistich), Biegung, Abwickeln/Zurückbiegen, Stanzen, Prägen (Napf, Sicke) and Abwicklung, all
+  regenerating features. The flat pattern is the master geometry (bend allowance = angle · (R + K ·
+  t)); it exports to DXF with the outline on KONTUR, bend lines on BIEGELINIEN and bend notes on
+  BIEGEINFO. Demo: `FREO_DEMO=blech:part|flat|window|flange|punch`.
+- **Formenbau** (Neu ▸ Fertigung): two-plate moulds with a planar parting surface (no sliders
+  or lifters), shrinkage, sprue, runner, gate and cooling, and the opened halves.
+- **Flexible Modellierung**: direct face edits on any part, imported geometry included.
+- **2D-Konstruktion** (Anwendungen ▸ 2D-Konstruktion): 2D drafting on the CADCraft engine with
+  sheets and title blocks, geometric and dimensional constraints, a symbol library and a
+  hand-over to 3D.
+
+Some Anwendungen and HTL commands are shown greyed out. Native Creo files cannot be read (use STEP).
 
 The kernel is polyhedral: curved surfaces are faceted, so STEP export is a faceted B-rep,
 imported STEP geometry is a tessellated import feature, and drawing views of curved surfaces

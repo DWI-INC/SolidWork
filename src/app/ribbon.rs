@@ -608,7 +608,7 @@ impl App {
         }
         let asm = self.in_asm();
         let drw = self.drawing_active();
-        self.new_dialog = Some(super::assembly::NewDialog { idea: false,
+        self.new_dialog = Some(super::assembly::NewDialog { draft: false, idea: false,
             assembly: asm && !drw,
             drawing: drw,
             name: if drw {
@@ -704,7 +704,7 @@ impl App {
         if self.drawing_active() {
             return vec![(Tab::Layout, "Layout"), (Tab::Table, "Tabelle"), (Tab::Annotate, "Anmerkungen erstellen"), (Tab::Publish, "Veröffentlichen")];
         }
-        let tabs = vec![
+        let mut tabs = vec![
             (Tab::Model, "Modell"),
             (Tab::Analysis, "Analyse"),
             (Tab::LiveSim, "Live-Simulation"),
@@ -715,6 +715,18 @@ impl App {
             (Tab::Apps, "Anwendungen"),
             (Tab::Htl, "HTL"),
         ];
+        // the Mechanismus application adds its own tab while it is open
+        if self.mech.active && self.in_asm() {
+            tabs.insert(1, (Tab::Mech, "Mechanismus"));
+        }
+        // Schweißen: the welding application's tab while it runs in an assembly
+        if self.weld.active && self.in_asm() {
+            tabs.push((Tab::Weld, "Schweißen"));
+        }
+        // Blech: sheet metal parts get the Blech tab next to Modell
+        if self.is_sheet_part() {
+            tabs.insert(1, (Tab::Sheet, "Blech"));
+        }
         tabs
     }
 
@@ -732,7 +744,7 @@ impl App {
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("file_anchor"), pos2(r.left(), full.bottom())));
                 let tabs = self.tab_list();
                 // the slicer (Werkzeuge ▸ Fertigung) has its own ribbon but no tab of its own
-                if !tabs.iter().any(|(t, _)| *t == self.tab) && self.tab != Tab::Context && !(self.tab == Tab::Print && self.print.open) && !(self.tab == Tab::Cnc && self.cnc.open) && !(self.tab == Tab::Pcb && self.pcb.open) {
+                if !tabs.iter().any(|(t, _)| *t == self.tab) && self.tab != Tab::Context && !(self.tab == Tab::Print && self.print.open) && !(self.tab == Tab::Cnc && self.cnc.open) && !(self.tab == Tab::Pcb && self.pcb.open) && !(self.tab == Tab::Draft2d && self.d2.open) && !(self.tab == Tab::Mould && self.mould.open) {
                     self.tab = tabs[0].0;
                 }
                 let ctx_name = if self.creo.home {
@@ -745,16 +757,28 @@ impl App {
                 let parent_tab = if ctx_name.is_some() && self.sketch.is_some() && !self.creo.home && !self.drawing_active() { self.feature_tab_name() } else { None };
                 // like Creo, tabs get narrower when the contextual tabs need the room
                 let font = FontId::proportional(14.0);
-                let labels: Vec<&str> = tabs.iter().map(|t| t.1).chain(ctx_name.as_deref()).chain(parent_tab.as_deref()).collect();
+                let d2_tabs: &[&str] = if self.d2.open { &["2D-Konstruktion", "Parametrisch", "Blatt"] } else { &[] };
+                let labels: Vec<&str> = tabs.iter().map(|t| t.1).chain(ctx_name.as_deref()).chain(parent_tab.as_deref()).chain(d2_tabs.iter().copied()).collect();
                 let text: f32 = labels.iter().map(|l| text_w(ui, l, &font)).sum();
-                let pad = ((full.width() - 78.0 - 150.0 - text) / labels.len() as f32).clamp(12.0, 44.0);
+                let pad = ((full.width() - 78.0 - 150.0 - text) / labels.len() as f32).clamp(6.0, 44.0);
                 for (t, n) in &tabs {
-                    let on = self.tab == *t || (matches!(self.tab, Tab::Print | Tab::Cnc | Tab::Pcb) && *t == Tab::Tools);
+                    let on = self.tab == *t || (matches!(self.tab, Tab::Print | Tab::Cnc | Tab::Pcb | Tab::Mould) && *t == Tab::Tools);
                     if Self::tab_button(ui, n, on && !self.creo.ribbon_min_hidden(), false, pad).clicked() {
                         if self.creo.ribbon_min {
                             self.creo.peek = !(self.tab == *t && self.creo.peek);
                         }
                         self.tab = *t;
+                    }
+                }
+                // 2D-Konstruktion: its ribbon pages as contextual tabs, as long as it is open
+                if self.d2.open {
+                    use super::draft2d::D2Page;
+                    for (page, label) in [(D2Page::Start, "2D-Konstruktion"), (D2Page::Param, "Parametrisch"), (D2Page::Blatt, "Blatt")] {
+                        let active = self.tab == Tab::Draft2d && self.d2.page == page;
+                        if Self::ctx_tab_button(ui, label, active, false, pad).clicked() {
+                            self.tab = Tab::Draft2d;
+                            self.d2.page = page;
+                        }
                     }
                 }
                 if let Some(n) = ctx_name {
@@ -1003,13 +1027,20 @@ impl App {
                         ui.push_id("rib_cnc", |ui| self.cnc_ribbon(ui));
                     }
                     Tab::Pcb => self.pcb_ribbon(ui),
+                    Tab::Draft2d => self.d2_ribbon(ui),
+                    Tab::Mould => {
+                        ui.push_id("rib_mould", |ui| self.mould_ribbon(ui));
+                    }
                     Tab::Annot3d => self.annot3d_ribbon(ui),
                     Tab::View => self.view_ribbon(ui),
                     Tab::Tools if asm => self.asm_tools_ribbon(ui),
                     Tab::Tools => self.tools_ribbon(ui),
                     Tab::Flex => self.flex_ribbon(ui),
+                    Tab::Sheet => self.blech_ribbon(ui),
                     Tab::Apps => self.apps_ribbon(ui),
                     Tab::Htl => self.htl_ribbon(ui),
+                    Tab::Mech => self.mech_ribbon(ui),
+                    Tab::Weld => self.weld_ribbon(ui),
                     Tab::Layout | Tab::Table | Tab::Annotate | Tab::Publish => {
                         self.tab = Tab::Model;
                     }
@@ -1976,6 +2007,9 @@ impl App {
     }
 
     fn tools_ribbon(&mut self, ui: &mut egui::Ui) {
+        // Fertigung (Assembler, Slicer, CNC, Leiterplatte) comes first: this tab is wider than most
+        // windows and the ribbon only scrolls with a hidden bar, so a group at its end is out of sight
+        self.manufacture_group(ui);
         let free = self.editor.is_none() && self.sketch.is_none();
         let part = !self.in_asm();
         // Creo commands of this tab that SolidWork does not have yet
@@ -2206,8 +2240,6 @@ impl App {
                 }
             });
         });
-        // Fertigung sits at the right end of the tab
-        self.manufacture_group(ui);
         if let Some(n) = todo {
             self.tools_report(n);
         }

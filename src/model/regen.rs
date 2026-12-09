@@ -106,6 +106,8 @@ pub struct RegenResult {
     pub bodies: Vec<(u64, usize)>,
     pub time: f64,
     pub generation: u64,
+    /// Blech: the sheet metal part as regenerated so far
+    pub sheet: Option<crate::model::sheet::SheetBody>,
 }
 
 impl RegenResult {
@@ -2403,8 +2405,18 @@ impl<'a> Regen<'a> {
             FeatureKind::Import(d) => {
                 // one surface tag per imported face so faces stay selectable
                 let mut polys = vec![];
-                for face in &d.faces {
-                    let tag = self.tags.next(fid);
+                // faceted cylinders and rounds: their strips share one tag (one curved face)
+                let groups = super::flex::import_surface_groups(&d.faces);
+                let mut group_tag: HashMap<usize, u32> = HashMap::new();
+                for (fi, face) in d.faces.iter().enumerate() {
+                    let tag = match group_tag.get(&groups[fi]) {
+                        Some(&t) => t,
+                        None => {
+                            let t = self.tags.next(fid);
+                            group_tag.insert(groups[fi], t);
+                            t
+                        }
+                    };
                     for t in &face.t {
                         let vx = |i: u32| {
                             face.v
@@ -2595,11 +2607,39 @@ impl<'a> Regen<'a> {
                 }
             }
             FeatureKind::Flex(d) => self.flex(fid, d)?,
+            FeatureKind::Sheet(d) => self.sheet(fid, d)?,
         }
         Ok(())
     }
 
     /// Flexible Modellierung: the faces are found again in this regeneration and edited.
+    /// Blech: applies a sheet metal feature and replaces the solid with the folded sheet.
+    fn sheet(&mut self, fid: u64, d: &crate::model::sheet::SheetDef) -> Result<(), String> {
+        use crate::model::sheet::{self, SheetOp};
+        let mut sketch = None;
+        let mut frame = Frame::WORLD;
+        if let SheetOp::Wall(w) = &d.op {
+            match w.sketch_ref {
+                Some(id) => match self.data.feature(id).map(|f| &f.kind) {
+                    Some(FeatureKind::Sketch(sd)) => {
+                        frame = self.plane(&sd.plane)?;
+                        sketch = Some(self.prepare(&sd.sketch)?);
+                    }
+                    _ => return Err("Die Skizze der Wand fehlt.".into()),
+                },
+                None => frame = self.plane(&w.plane)?,
+            }
+            self.res.frames.insert(fid, frame);
+        }
+        let vars = self.vars.clone();
+        let inp = sheet::Inputs { vars: &vars, frame, sketch: sketch.as_ref() };
+        let body = sheet::apply(self.res.sheet.as_ref(), d, fid, &inp)?;
+        let polys = sheet::mesh(&body, &mut self.tags)?;
+        self.res.sheet = Some(body);
+        self.set_polys(polys);
+        Ok(())
+    }
+
     fn flex(&mut self, fid: u64, d: &FlexDef) -> Result<(), String> {
         use super::flex::{self, Edit};
         if self.polys.is_empty() {

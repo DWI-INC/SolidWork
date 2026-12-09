@@ -379,3 +379,73 @@ fn finishing_in_3d_only_where_the_part_slopes() {
     let feeds = o.program.ops.iter().filter(|p| p.kind == OpKind::Parallel).flat_map(|p| p.moves.iter()).filter(|m| !m.rapid).count();
     assert_eq!(feeds, 0, "3D finishing ran over a part without slopes");
 }
+
+#[test]
+fn adaptive_roughing_is_safe_and_cuts_deeper() {
+    let part = bracket();
+    let (lo, hi) = part.bbox();
+    let mut s = setup_for("Aluminium 6061", "Haas Mini Mill");
+    s.auto_tools(hi.x - lo.x, hi.y - lo.y);
+    let plain = run(&part, &s, &Progress::default()).expect("cam");
+    for op in s.ops.iter_mut().filter(|o| o.kind == OpKind::Rough) {
+        op.adaptive = true;
+    }
+    let o = run(&part, &s, &Progress::default()).expect("cam");
+    assert!(o.sim.safe(), "{:#?}", errors(&o));
+    assert!(o.program.notes.iter().any(|n| n.contains("Adaptives Schruppen")));
+    // deeper and thinner than conventional roughing, and faster per minute
+    let t = s.tool(s.ops.iter().find(|o| o.kind == OpKind::Rough).unwrap().tool).unwrap().clone();
+    let (c, _) = cutting(&t, s.material(), &s.machine);
+    let a = adaptive(&c, &t, &s.machine);
+    assert!(a.ap > c.ap && a.ae < c.ae && a.feed >= c.feed, "{:?} {:?}", (a.ap, a.ae, a.feed), (c.ap, c.ae, c.feed));
+    assert!(plain.sim.safe());
+    // the part still comes out: nothing cut from it
+    for k in 0..o.sim.field.h.len() {
+        let p = o.sim.part[k];
+        if p.is_finite() {
+            assert!(o.sim.field.h[k] >= p - 0.011);
+        }
+    }
+}
+
+#[test]
+fn second_setup_starts_from_what_the_first_left() {
+    let part = bracket();
+    let (lo, hi) = part.bbox();
+    let mut s = setup_for("Aluminium 6061", "Haas Mini Mill");
+    s.margin_xy = 15.0;
+    s.auto_tools(hi.x - lo.x, hi.y - lo.y);
+    let first = run(&part, &s, &Progress::default()).expect("side 1");
+    assert!(first.sim.safe());
+    let carry = Carry::flipped(&first);
+    // roughing clears the frame around the part down to its bottom
+    assert!(carry.share() > 0.05, "{}", carry.share());
+    assert!((carry.skin - s.margin_bottom).abs() < 1e-6);
+    // turned over about X
+    let flip = glam::DMat3::from_rotation_x(std::f64::consts::PI);
+    let turned = part.transformed(flip);
+    let mut s2 = s.clone();
+    std::mem::swap(&mut s2.margin_top, &mut s2.margin_bottom);
+    s2.carry = Some(std::sync::Arc::new(carry.clone()));
+    let job2 = Job::new(&turned, &s2).unwrap();
+    assert!(!carry.air(job2.wcs, 1.0).is_empty());
+    let second = run(&turned, &s2, &Progress::default()).expect("side 2");
+    assert!(second.sim.safe(), "{:#?}", errors(&second));
+    // less to cut than from a full block
+    s2.carry = None;
+    let full = run(&turned, &s2, &Progress::default()).expect("side 2 full");
+    // the air below the skin is not roughed again (deep inside the cleared region)
+    use freo::slicer::poly;
+    let r = s2.tool(s2.ops.iter().find(|o| o.kind == OpKind::Rough).unwrap().tool).unwrap().radius();
+    let (lo2, hi2) = (second.job.stock_lo, second.job.stock_hi);
+    let stock = poly::rect(lo2.x, lo2.y, hi2.x, hi2.y);
+    let around = poly::diff(&poly::rect(lo2.x - 3.0 * r, lo2.y - 3.0 * r, hi2.x + 3.0 * r, hi2.y + 3.0 * r), &stock);
+    let air = poly::inter(&poly::offset(&poly::union(&carry.air(second.job.wcs, 1.0), &around), -(r + 0.3)), &stock);
+    let skin_z = second.job.stock_hi.z - carry.skin - 0.1;
+    let in_air = |o: &Output| {
+        o.program.ops.iter().filter(|p| p.kind == OpKind::Rough).flat_map(|p| p.moves.iter()).filter(|m| !m.rapid && m.to.z < skin_z && freo::slicer::poly::in_shapes(&air, [m.to.x, m.to.y])).count()
+    };
+    assert_eq!(in_air(&second), 0);
+    assert!(in_air(&full) > 0, "full block roughs there");
+    assert!(second.sim.time < full.sim.time * 1.05, "{} {}", second.sim.time, full.sim.time);
+}

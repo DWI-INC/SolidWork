@@ -8,7 +8,7 @@ use super::ribbon::{drop_menu, group, large, menu_item, split, stack, tiny};
 use super::*;
 use crate::model::features::{FlexDef, FlexDir, FlexOp};
 use crate::model::flex::{self, Rule};
-use eframe::egui::{self, pos2};
+use eframe::egui::{self, pos2, Pos2};
 
 /// Geometrieregel dialog: seed face and chosen rule.
 #[derive(Default)]
@@ -317,6 +317,9 @@ impl App {
                     self.flex_shape(cut, all);
                 }
             }
+            if large(ui, Icon::FlexRounds, "Rundungs-\nkette", free, false).on_hover_text("Alle tangential verbundenen Rundungen der gewählten Rundung wählen").clicked() {
+                self.flex_round_chain();
+            }
         });
         group(ui, "Suchen", |ui| {
             stack(ui, |ui| {
@@ -404,5 +407,246 @@ impl App {
                 }
             });
         });
+    }
+}
+
+/// Drag handle of Verschieben / Versatz: an arrow from the moved faces along the direction of
+/// the move. Dragging it changes the distance in the dashboard, which regenerates the preview.
+#[derive(Clone, Copy, Debug)]
+pub struct FlexHandle {
+    /// arrow start and tip in viewport pixels
+    pub base: Pos2,
+    pub tip: Pos2,
+    /// screen pixels per millimetre along the direction
+    pub px_per_mm: f32,
+    /// distance when the drag began
+    pub start: f64,
+}
+
+/// Arrow length on screen in pixels.
+const HANDLE_PX: f32 = 80.0;
+const HANDLE_HIT_PX: f32 = 9.0;
+
+fn seg_dist(p: Pos2, a: Pos2, b: Pos2) -> f32 {
+    let ab = b - a;
+    let t = ((p - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
+    p.distance(a + ab * t)
+}
+
+impl FlexHandle {
+    pub fn hit(&self, p: Pos2) -> bool {
+        seg_dist(p, self.base, self.tip) <= HANDLE_HIT_PX
+    }
+}
+
+impl App {
+    /// The drag handle of the Flex feature being edited, when it is a move or an offset.
+    pub fn flex_handle(&self) -> Option<FlexHandle> {
+        let ed = self.editor.as_ref()?;
+        let FeatureKind::Flex(d) = &ed.feature.kind else { return None };
+        if !matches!(d.op, FlexOp::Move | FlexOp::Offset) || d.faces.is_empty() {
+            return None;
+        }
+        let ctx = self.context.as_ref()?;
+        let t = &ctx.topo;
+        let set = flex::find_faces(t, &d.faces).ok()?;
+        let f0 = set[0];
+        let normal = if t.faces[f0].planar { t.faces[f0].normal } else { t.surface_ref(f0).normal };
+        let dir = match (d.op, d.dir) {
+            (FlexOp::Offset, _) | (_, FlexDir::Normal) => normal,
+            (_, FlexDir::X) => V3::X,
+            (_, FlexDir::Y) => V3::Y,
+            (_, FlexDir::Z) => V3::Z,
+        };
+        let dist = d.distance.value(&ctx.vars, 0.0);
+        let o = flex::faces_center(t, &set) + dir * dist;
+        let size = self.viewport_size;
+        let screen = |p: V3| self.camera.project(p, size).map(|(x, y, _)| Pos2::new(x, y));
+        let base = screen(o)?;
+        let mm = self.camera.pixel_size(size.1).max(1e-9) * 100.0;
+        let far = screen(o + dir * mm)? - base;
+        let len = far.length();
+        // pointing at the viewer: nothing to grab
+        if len < 12.0 {
+            return None;
+        }
+        Some(FlexHandle { base, tip: base + far / len * HANDLE_PX, px_per_mm: len / mm as f32, start: dist })
+    }
+
+    /// Viewport input for the handle; returns true while the pointer is on it or dragging it,
+    /// so a click there does not pick geometry. `rect`: the viewport.
+    pub fn flex_handle_input(&mut self, ui: &egui::Ui, resp: &egui::Response, rect: egui::Rect) -> (bool, bool) {
+        let grab_id = egui::Id::new("flex_handle_grab");
+        let Some(h) = self.flex_handle() else {
+            ui.ctx().data_mut(|d| d.remove::<FlexHandle>(grab_id));
+            return (false, false);
+        };
+        let (pointer, mods) = ui.input(|i| (i.pointer.clone(), i.modifiers));
+        let off = rect.min.to_vec2();
+        let mut grabbed: Option<FlexHandle> = ui.ctx().data(|d| d.get_temp(grab_id));
+        if resp.drag_started_by(egui::PointerButton::Primary) && !mods.alt {
+            grabbed = pointer.press_origin().filter(|p| h.hit(*p - off)).map(|_| h);
+        }
+        if let (Some(g), Some(o), Some(now)) = (grabbed, pointer.press_origin(), pointer.latest_pos()) {
+            if resp.dragged_by(egui::PointerButton::Primary) {
+                let axis = (g.tip - g.base).normalized();
+                let mm = (now - o).dot(axis) / g.px_per_mm.max(1e-6);
+                // 0.1 mm steps, 1 mm with Strg
+                let step = if mods.command { 1.0 } else { 0.1 };
+                let v = ((g.start + mm as f64) / step).round() * step;
+                let cur = self.editor.as_ref().and_then(|e| if let FeatureKind::Flex(d) = &e.feature.kind { Some(d.distance.clone()) } else { None });
+                if cur != Some(Dim::v(v)) {
+                    self.update_editor(|f| {
+                        if let FeatureKind::Flex(d) = &mut f.kind {
+                            d.distance = Dim::v(v);
+                        }
+                    });
+                }
+            }
+        }
+        if !pointer.primary_down() || resp.drag_stopped() {
+            grabbed = None;
+        }
+        let dragging = grabbed.is_some();
+        match grabbed {
+            Some(g) => ui.ctx().data_mut(|d| d.insert_temp(grab_id, g)),
+            None => ui.ctx().data_mut(|d| d.remove::<FlexHandle>(grab_id)),
+        }
+        let hot = dragging || resp.hover_pos().is_some_and(|p| h.hit(p - off));
+        if hot {
+            ui.ctx().set_cursor_icon(if dragging { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+        }
+        (hot, dragging)
+    }
+
+    /// Paints the handle (yellow while hot) with the current distance next to its tip.
+    pub fn paint_flex_handle(&self, painter: &egui::Painter, offset: egui::Vec2, hot: bool) {
+        use eframe::egui::{Color32, Stroke};
+        let Some(h) = self.flex_handle() else { return };
+        let (base, tip) = (h.base + offset, h.tip + offset);
+        let col = if hot { Color32::from_rgb(255, 214, 40) } else { Color32::from_rgb(40, 200, 230) };
+        let outline = Color32::from_rgba_unmultiplied(0, 0, 0, 120);
+        let dir = (tip - base).normalized();
+        let side = egui::vec2(-dir.y, dir.x);
+        let head = tip - dir * 15.0;
+        painter.line_segment([base, head], Stroke::new(5.0_f32, outline));
+        painter.line_segment([base, head], Stroke::new(3.0_f32, col));
+        painter.add(egui::Shape::convex_polygon(vec![tip, head + side * 7.5, head - side * 7.5], col, Stroke::new(1.0_f32, outline)));
+        painter.circle_filled(base, 5.0, col);
+        painter.circle_stroke(base, 5.0, Stroke::new(1.0_f32, outline));
+        painter.text(tip + dir * 14.0, if dir.x < 0.0 { egui::Align2::RIGHT_CENTER } else { egui::Align2::LEFT_CENTER }, format!("{} mm", fmt_num(h.start, 2)), egui::FontId::proportional(13.0), col);
+    }
+
+    /// Rundungskette: the chain of rounds the selected round belongs to.
+    pub fn flex_round_chain(&mut self) {
+        if !self.flex_ready() {
+            return;
+        }
+        let seeds = self.sel_faces();
+        let t = self.result.topo.clone();
+        let set = flex::round_chain(&t, &seeds);
+        if set.is_empty() {
+            self.say("Rundungskette: zuerst eine Rundungsfläche anklicken.", MsgKind::Prompt);
+            return;
+        }
+        self.select_faces(&set);
+        self.say(format!("Rundungskette: {} Flächen gewählt.", set.len()), MsgKind::Success);
+    }
+}
+
+/// Demo part for `FREO_DEMO=flex:<view>`: a plate with a rounded boss, two holes,
+/// changed only by Flexible Modellierung features (the boss moved, a hole widened and
+/// patterned, a second hole removed).
+pub fn demo_part() -> ModelData {
+    use crate::mcp::Session;
+    use crate::model::regen;
+    use serde_json::json;
+    let mut s = Session::new();
+    let call = |s: &mut Session, tool: &str, args: serde_json::Value| {
+        if let Err(e) = s.call(tool, args.as_object().unwrap()) {
+            eprintln!("flex demo: {}: {}", tool, e);
+        }
+    };
+    call(&mut s, "new_part", json!({ "name": "FLEX_DEMO" }));
+    call(&mut s, "add_extrude", json!({ "plane": "TOP", "shapes": [{ "type": "rect", "width": 120, "height": 80 }], "depth": 10 }));
+    call(&mut s, "add_extrude", json!({ "plane": "+Y", "shapes": [{ "type": "rect", "width": 30, "height": 30, "cx": -30, "cy": 0 }], "depth": 20 }));
+    call(&mut s, "add_round", json!({ "edges": { "face_dir": "+Y" }, "radius": 3 }));
+    call(&mut s, "add_extrude", json!({ "plane": "TOP", "shapes": [{ "type": "circle", "radius": 5, "cx": 35, "cy": 25 }], "depth_type": "through_all", "depth": 10, "remove": true }));
+    call(&mut s, "add_extrude", json!({ "plane": "TOP", "shapes": [{ "type": "circle", "radius": 4, "cx": -30, "cy": -28 }], "depth_type": "through_all", "depth": 10, "remove": true }));
+    let mut data = s.data;
+    let near = |t: &crate::kernel::topology::Topology, p: V3, planar: bool| -> usize {
+        (0..t.faces.len()).filter(|&f| t.faces[f].planar == planar).min_by(|&a, &b| t.distance_to_face(p, a).total_cmp(&t.distance_to_face(p, b))).unwrap_or(0)
+    };
+    let push = |data: &mut ModelData, d: FlexDef| {
+        let id = data.next_id;
+        data.next_id += 1;
+        let name = format!("{} {}", d.op.name(), id);
+        data.features.push(Feature { id, name, suppressed: false, hidden: false, kind: FeatureKind::Flex(d) });
+    };
+    // Verschieben: the boss (with its rounds) 15 mm along X
+    let t = regen::run(&data).topo;
+    let top = near(&t, V3::new(-30.0, 30.0, 0.0), true);
+    let mut d = FlexDef::new(FlexOp::Move);
+    d.faces = flex::shape_faces(&t, &[top], false, false).iter().map(|&f| flex::face_ref(&t, f)).collect();
+    d.dir = FlexDir::X;
+    d.distance = Dim::v(15.0);
+    push(&mut data, d);
+    // Analytisch ändern: the hole from R5 to R8
+    let t = regen::run(&data).topo;
+    let wall = near(&t, V3::new(40.0, 5.0, -25.0), false);
+    let mut d = FlexDef::new(FlexOp::Modify);
+    d.faces = vec![flex::face_ref(&t, wall)];
+    d.distance = Dim::v(8.0);
+    push(&mut data, d);
+    // Geometriemuster: three holes 25 mm apart along Z
+    let t = regen::run(&data).topo;
+    let wall = near(&t, V3::new(43.0, 5.0, -25.0), false);
+    let mut d = FlexDef::new(FlexOp::Pattern);
+    d.faces = flex::shape_faces(&t, &[wall], true, false).iter().map(|&f| flex::face_ref(&t, f)).collect();
+    d.dir = FlexDir::Z;
+    d.distance = Dim::v(25.0);
+    d.count = Dim::v(3.0);
+    push(&mut data, d);
+    // Entfernen: the small hole is filled, its neighbours close the gap
+    let t = regen::run(&data).topo;
+    let wall = near(&t, V3::new(-30.0, 5.0, 32.0), false);
+    let mut d = FlexDef::new(FlexOp::Remove);
+    d.faces = flex::shape_faces(&t, &[wall], true, false).iter().map(|&f| flex::face_ref(&t, f)).collect();
+    push(&mut data, d);
+    data
+}
+
+impl App {
+    /// `FREO_DEMO=flex:<view>`: `tree` the finished demo part on the Flexible Modellierung tab,
+    /// `move` the boss being moved with the drag handle, `chain` the boss's round chain selected,
+    /// `before` the part without its Flex features.
+    pub fn demo_flex(&mut self, which: &str) {
+        self.data = demo_part();
+        if which.contains("before") {
+            self.data.features.retain(|f| !matches!(f.kind, FeatureKind::Flex(_)));
+        }
+        self.regenerate(false);
+        self.tab = Tab::Flex;
+        self.fit_pending = true;
+        self.dirty = false;
+        let t = self.result.topo.clone();
+        if which.contains("chain") {
+            let seed = (0..t.faces.len()).filter(|&f| !t.faces[f].planar && t.faces[f].normal.y > 0.3).max_by(|&a, &b| flex::face_centroid(&t, a).y.total_cmp(&flex::face_centroid(&t, b).y));
+            self.selection = seed.map(|f| vec![Pick::Face(f)]).unwrap_or_default();
+            self.flex_round_chain();
+        } else if which.contains("move") {
+            let top = (0..t.faces.len()).filter(|&f| t.faces[f].planar && t.faces[f].normal.y > 0.99).max_by(|&a, &b| t.faces[a].offset.total_cmp(&t.faces[b].offset));
+            if let Some(f) = top {
+                self.selection = vec![Pick::Face(f)];
+                self.flex_shape(false, false);
+                self.flex_start(FlexOp::Move);
+                self.update_editor(|x| {
+                    if let FeatureKind::Flex(d) = &mut x.kind {
+                        d.dir = FlexDir::Z;
+                        d.distance = Dim::v(-12.0);
+                    }
+                });
+            }
+        }
     }
 }

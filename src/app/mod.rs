@@ -7,6 +7,7 @@ pub mod apps2;
 pub mod artarget;
 pub mod assembly;
 pub mod assembler;
+pub mod blech;
 pub mod camera;
 pub mod cnc;
 pub mod pcb;
@@ -21,11 +22,13 @@ pub mod dlgkit;
 pub mod drawimport;
 pub mod drawing;
 pub mod drawui;
+pub mod draft2d;
 pub mod edgeloop;
 pub mod export;
 pub mod featuretab;
 pub mod gdt;
 pub mod flex;
+pub mod formenbau;
 pub mod fscache;
 pub mod gizmo;
 pub mod home;
@@ -33,6 +36,7 @@ pub mod gfxbar;
 pub mod icons;
 pub mod idea;
 pub mod livesim;
+pub mod mechanism;
 pub mod minibar;
 pub mod modelcmds;
 pub mod modelgrid;
@@ -48,11 +52,14 @@ pub mod publish;
 pub mod render;
 pub mod ribbon;
 pub mod sketcher;
+pub mod tipps;
+pub mod tipps_rules;
 pub mod toolsdlg;
 pub mod toolsdlg2;
 pub mod ui;
 pub mod viewport;
 pub mod webview;
+pub mod weld;
 
 use crate::kernel::math::*;
 use crate::model::features::*;
@@ -209,12 +216,22 @@ pub enum Tab {
     Print,
     Cnc,
     Pcb,
+    /// 2D-Konstruktion (Anwendungen): no tab of its own, like the Leiterplatte
+    Draft2d,
+    /// Formenbau (Werkzeuge ▸ Fertigung ▸ Formenbau)
+    Mould,
     Annot3d,
     Tools,
     View,
     Flex,
+    /// Blech (sheet metal application)
+    Sheet,
     Apps,
     Htl,
+    /// Mechanismus application of an assembly
+    Mech,
+    /// Schweißen (assembly welding application)
+    Weld,
     Context,
     Layout,
     Table,
@@ -404,11 +421,21 @@ pub struct App {
     /// Live-Simulation: solver job, results and display options
     pub sim: livesim::SimUi,
     pub apps: apps::AppsUi,
+    /// Schweißen: the welding application of an assembly
+    pub weld: weld::WeldUi,
     /// 3D-Druck: printer, filament, quality, placement on the plate, slicing and preview
     pub print: print3d::PrintUi,
     /// CNC: machine, material, tools, toolpaths, simulation and crash check
     pub cnc: cnc::CncUi,
+    /// Formenbau: reference part, draft, parting, core and cavity
+    pub mould: formenbau::MouldUi,
     pub pcb: pcb::PcbUi,
+    /// 2D-Konstruktion
+    pub d2: draft2d::D2Ui,
+    /// Mechanismus: connections, motors, analysis, playback and measures
+    pub mech: mechanism::MechUi,
+    /// Blech (sheet metal application)
+    pub blech: blech::BlechUi,
 }
 
 impl App {
@@ -502,9 +529,14 @@ impl App {
             creo_thumb_pending: None,
             sim: Default::default(),
             apps: Default::default(),
+            weld: Default::default(),
             print: Default::default(),
             cnc: Default::default(),
+            mould: Default::default(),
             pcb: Default::default(),
+            d2: Default::default(),
+            mech: Default::default(),
+            blech: Default::default(),
             idea: None,
             round_set: 0,
             asm: None,
@@ -1391,6 +1423,10 @@ impl App {
     // ---------- picking ----------
 
     pub fn handle_pick(&mut self, item: Option<Pick>, additive: bool) {
+        // Mechanismus: a reference for the connection being defined
+        if self.mech_pick(item) {
+            return;
+        }
         if self.placing() {
             if let Some(it) = item {
                 self.place_pick(it);
@@ -1461,6 +1497,10 @@ impl App {
     }
 
     pub fn route_pick(&mut self, item: Pick, target: PickTarget) {
+        // Blech ▸ Flansch takes the clicked edge of a wall
+        if self.blech_route_pick(item, target) {
+            return;
+        }
         let plane = self.plane_ref(&[item]);
         let edge = self.edge_ref(item);
         let face = self.face_ref(item);

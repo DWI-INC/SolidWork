@@ -6,6 +6,7 @@
 pub mod gdt;
 pub mod mold;
 pub mod moldflow;
+pub mod mould;
 pub mod raytrace;
 pub mod stackup;
 pub mod topopt;

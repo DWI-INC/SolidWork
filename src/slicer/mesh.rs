@@ -46,6 +46,53 @@ impl Mesh {
         m
     }
 
+    /// Binary or ASCII STL, in its own coordinates (Z up, millimetres).
+    pub fn from_stl(bytes: &[u8]) -> Result<Mesh, String> {
+        let mut tris: Vec<[DVec3; 3]> = vec![];
+        let ascii = bytes.starts_with(b"solid") && bytes.windows(5).take(2000).any(|w| w == b"facet");
+        if ascii {
+            let text = String::from_utf8_lossy(bytes);
+            let mut cur = vec![];
+            for line in text.lines() {
+                let mut it = line.split_whitespace();
+                if it.next() == Some("vertex") {
+                    let v: Vec<f64> = it.filter_map(|x| x.parse().ok()).collect();
+                    if v.len() == 3 {
+                        cur.push(DVec3::new(v[0], v[1], v[2]));
+                    }
+                    if cur.len() == 3 {
+                        tris.push([cur[0], cur[1], cur[2]]);
+                        cur.clear();
+                    }
+                }
+            }
+        } else {
+            if bytes.len() < 84 {
+                return Err("Die STL-Datei ist zu kurz.".into());
+            }
+            let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
+            if bytes.len() < 84 + n * 50 {
+                return Err("Die STL-Datei ist unvollständig.".into());
+            }
+            let f = |o: usize| f32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]) as f64;
+            for k in 0..n {
+                let o = 84 + k * 50 + 12;
+                let p = |j: usize| DVec3::new(f(o + j * 12), f(o + j * 12 + 4), f(o + j * 12 + 8));
+                tris.push([p(0), p(1), p(2)]);
+            }
+        }
+        if tris.is_empty() {
+            return Err("Die STL-Datei enthält keine Dreiecke.".into());
+        }
+        let mut m = Mesh::default();
+        for t in tris {
+            let i = m.v.len() as u32;
+            m.v.extend_from_slice(&t);
+            m.t.push([i, i + 1, i + 2]);
+        }
+        Ok(m)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.t.is_empty()
     }

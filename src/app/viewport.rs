@@ -137,10 +137,17 @@ impl App {
         if self.tab == Tab::Pcb {
             return self.pcb_viewport(ui);
         }
+        if self.tab == Tab::Draft2d {
+            return self.d2_viewport(ui);
+        }
+        if self.tab == Tab::Mould {
+            return self.mould_viewport(ui);
+        }
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         super::ui::no_hand(ui.ctx(), resp.id);
         self.viewport_size = (rect.width().max(1.0), rect.height().max(1.0));
         let size = self.viewport_size;
+        self.workspace_tips(ui, rect);
         self.rebuild_buffers();
         if self.fit_pending {
             let b = self.displayed().topo.bbox;
@@ -219,10 +226,14 @@ impl App {
         if resp.drag_stopped() {
             grabbed = None;
         }
+        // Mechanismus ▸ Ziehen: a moving body follows the pointer along its free motion
+        let _ = self.mech_viewport_drag(&resp, rect, mods.alt);
         ui.ctx().data_mut(|d| d.insert_temp(grab_id, grabbed));
         if gizmo_hot.is_some() {
             ui.ctx().set_cursor_icon(if grabbed.is_some() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
         }
+        // Flexible Modellierung: the Verschieben / Versatz arrow drags the distance (flex.rs)
+        let (flex_hot, _) = self.flex_handle_input(ui, &resp, rect);
 
         if self.sketch.is_some() && self.resetup.is_some() {
             // Skizzen-Setup: a plane or planar face picked in the graphics window becomes the new sketch plane
@@ -258,7 +269,7 @@ impl App {
                 Some(p) if hover_pos.is_some() => self.owner(p),
                 _ => None,
             };
-            if resp.clicked() && gizmo_hot.is_some() {
+            if resp.clicked() && (gizmo_hot.is_some() || flex_hot) {
                 // a click on the gizmo is not a pick of the geometry behind it
             } else if resp.clicked() && !mods.alt && self.placement_guide().is_some() {
                 if let Some(hp) = hover_pos { self.guided_click(local(hp), target_hole); }
@@ -270,7 +281,8 @@ impl App {
                 let consumed = hover_pos.is_some_and(|hp| self.annot_click(ui.ctx(), hp, local(hp), p0, mods.shift || mods.command))
                     || hover_pos.map(|hp| self.dims_click(hp)).unwrap_or(false)
                     || self.sim_click(hover_pos.map(|hp| local(hp)))
-                    || hover_pos.is_some_and(|hp| self.circuit_click(local(hp)));
+                    || hover_pos.is_some_and(|hp| self.circuit_click(local(hp)))
+                    || (self.weld.edit.is_some() && self.weld_click(p0));
                 if !consumed {
                     let p = hover_pos.and_then(|hp| self.pick_at(local(hp)));
                     if self.edit_dims.is_some() {
@@ -477,6 +489,8 @@ impl App {
         // Live-Simulation: the result picture replaces the model
         let sim = self.sim_frame(&mut lines);
         self.apps_lines(&mut lines);
+        self.weld_lines(&mut lines);
+        self.weld_glass(&mut glass);
         let a = &self.data.appearance;
         let tint = if self.asm_view().is_some() || !self.data.feature_colors.is_empty() { [1.0, 1.0, 1.0] } else { a.color };
         let section = self.section_plane().map(|(n, w)| [n.x as f32, n.y as f32, n.z as f32, w as f32]);
@@ -527,6 +541,7 @@ impl App {
         }
         if target_hole.is_some() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
         self.paint_gizmo(&painter, rect.min.to_vec2(), gizmo_hot);
+        self.paint_flex_handle(&painter, rect.min.to_vec2(), flex_hot);
         // ---- overlays ----
         let proj = self.camera.projector(size);
         let to_screen = |p: V3| proj.project(p).map(|s| Pos2::new(rect.min.x + s.0, rect.min.y + s.1));
@@ -555,7 +570,9 @@ impl App {
         self.draw_direction_arrow(&painter, &to_screen);
         self.draw_loop_offer(&painter, &to_screen);
         self.draw_annots(&painter, &to_screen);
+        self.draw_weld_symbols(&painter, &to_screen);
         self.draw_circuit(&painter, &to_screen);
+        self.mech_overlay(&painter, rect);
         if self.show_tags && !simple {
             if self.show_planes {
                 for p in &r.planes {

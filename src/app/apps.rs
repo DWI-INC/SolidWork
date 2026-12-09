@@ -284,16 +284,61 @@ impl App {
 
     pub fn apps_ribbon_ui(&mut self, ui: &mut egui::Ui) {
         let part = !self.in_asm() && !self.result.topo.polys.is_empty();
-        group(ui, "Konstruktion", |ui| {
+        group(ui, "2D", |ui| {
             if rich_tip(
-                large(ui, Icon::Weld, "Schweißen", part, self.apps.weld_open),
+                large(ui, Icon::Fab2d, "2D-\nKonstruktion", self.editor.is_none() && self.sketch.is_none(), self.d2.open),
+                Icon::Fab2d,
+                "2D-Konstruktion",
+                "Zweidimensional konstruieren: Befehlszeile, Objektfang, Layer, Bemaßungen, Schraffuren und Blöcke; DXF austauschen, als PDF oder SVG plotten.",
+            )
+            .clicked()
+            {
+                self.d2_open();
+            }
+        });
+        // Mechanismus (assemblies only): kinematics of connected components
+        group(ui, "Bewegung", |ui| {
+            if rich_tip(
+                large(ui, Icon::Mechanism, "Mechanismus", self.in_asm() && !self.placing(), self.mech.active),
+                Icon::Mechanism,
+                "Mechanismus",
+                "Komponenten einer Baugruppe gelenkig verbinden, mit Servomotoren antreiben, die Bewegung analysieren, auf Durchdringung prüfen und messen.",
+            )
+            .clicked()
+            {
+                if self.mech.active {
+                    self.tab = Tab::Mech;
+                } else {
+                    self.mech_open();
+                }
+            }
+        });
+        group(ui, "Konstruktion", |ui| {
+            // Blech: the sheet metal application (its own ribbon tab)
+            let sheet_ok = !self.in_asm();
+            if rich_tip(
+                large(ui, Icon::Sheetmetal, "Blech", sheet_ok, self.tab == Tab::Sheet),
+                Icon::Sheetmetal,
+                "Blech",
+                "Blechteile konstruieren: Primärwand, Flansch, Biegung, Abwickeln, Stanzen, Prägen und Abwicklung mit DXF-Export.",
+            )
+            .clicked()
+            {
+                self.blech_open();
+            }
+            if rich_tip(
+                large(ui, Icon::Weld, "Schweißen", part || (self.in_asm() && !self.busy()), self.apps.weld_open || self.weld.active),
                 Icon::Weld,
                 "Schweißen",
                 "Schweißnähte an Kanten definieren: Nahtgeometrie, Zusatzwerkstoff, Schweißzeit, Kosten und Festigkeitsnachweis nach EN 1993-1-8.",
             )
             .clicked()
             {
-                self.apps.weld_open = !self.apps.weld_open;
+                if self.in_asm() {
+                    self.weld_app_toggle();
+                } else {
+                    self.apps.weld_open = !self.apps.weld_open;
+                }
             }
             if rich_tip(
                 large(ui, Icon::Mold, "Spritzguss/\nGuss", part, self.apps.mold_open),

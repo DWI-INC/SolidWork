@@ -585,8 +585,13 @@ impl App {
         self.print.nozzle_dlg = Some(NozzleDlg::new(s.printer.nozzle_kind, &s.filament, why));
     }
 
-    /// Starts the swap: in the 3D model of the printer when there is one.
+    /// Starts the swap: in the 3D model of the printer when there is one. With "3D-Drucker"
+    /// off there is no animation: the nozzle is changed at once.
     pub fn print_nozzle_start(&mut self, from: NozzleKind, to: NozzleKind, hold: Option<f32>) {
+        if !self.print.in_printer && hold.is_none() {
+            self.print_nozzle_installed(to);
+            return;
+        }
         let mut a = NozzleAnim::new(from, to);
         a.hold = hold;
         if let Some((head, rack)) = self.print_nozzle_stage() {
@@ -775,6 +780,11 @@ impl App {
         }
         let to = a.to;
         self.print.nozzle_anim = None;
+        self.print_nozzle_installed(to);
+    }
+
+    /// The nozzle `to` is in the printer: stores it and says whether it suits the filament.
+    fn print_nozzle_installed(&mut self, to: NozzleKind) {
         self.print.settings.printer.nozzle_kind = to;
         let f = &self.print.settings.filament;
         if to.fits(f) {

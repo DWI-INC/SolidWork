@@ -612,6 +612,44 @@ pub struct Process {
     pub bridge_flow: f64,
     pub reduce_infill_retraction: bool,
     pub gcode_comments: bool,
+    /// marks painted on the part: force or block support, place the seam
+    pub paint: Vec<PaintMark>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PaintKind {
+    /// support here even where the automatic rule would leave it out (or support is off)
+    Support,
+    /// never support here
+    Block,
+    /// the seam of the outer wall goes here
+    Seam,
+}
+
+impl PaintKind {
+    pub fn name(&self) -> &'static str {
+        match self {
+            PaintKind::Support => "Stützen erzwingen",
+            PaintKind::Block => "Stützen sperren",
+            PaintKind::Seam => "Naht hierhin",
+        }
+    }
+}
+
+/// A painted ball: everything of the part within `r` of `at` (printer coordinates) is marked.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PaintMark {
+    pub kind: PaintKind,
+    pub at: [f64; 3],
+    pub r: f64,
+}
+
+impl PaintMark {
+    /// The mark's circle on the layer at height `z`, if it reaches that layer.
+    pub fn disc(&self, z: f64) -> Option<([f64; 2], f64)> {
+        let dz = z - self.at[2];
+        (dz.abs() < self.r).then(|| ([self.at[0], self.at[1]], (self.r * self.r - dz * dz).sqrt()))
+    }
 }
 
 impl Default for Process {
@@ -699,6 +737,8 @@ pub struct Settings {
     pub process: Process,
     /// filament changes and pauses at chosen layers, sorted by layer
     pub events: Vec<LayerEvent>,
+    /// a calibration print: the value changes band by band
+    pub calibration: Option<super::calibrate::Calibration>,
 }
 
 impl Settings {

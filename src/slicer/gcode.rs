@@ -192,11 +192,13 @@ struct Writer<'a> {
     accel: f64,
     /// last extruded points (for wipe), newest last
     trail: Vec<[f64; 3]>,
+    /// retraction length of the current calibration band
+    retract_override: Option<f64>,
 }
 
 impl Writer<'_> {
     fn retract_len(&self) -> f64 {
-        self.s.filament.retract_length.unwrap_or(self.s.printer.retract_length).max(0.0)
+        self.retract_override.unwrap_or_else(|| self.s.filament.retract_length.unwrap_or(self.s.printer.retract_length)).max(0.0)
     }
     fn z_hop(&self) -> f64 {
         self.s.filament.z_hop.unwrap_or(self.s.printer.z_hop).max(0.0)
@@ -506,8 +508,12 @@ pub fn write(plan: &Plan, s: &Settings, thumb: Option<(usize, Vec<u8>)>, now: &s
     let v = vars(s, plan, bed);
     let mut warnings = vec![];
     let fil_area = f.area();
-    let e_per = |w: f64, h: f64, flow: f64| bead_area(w, h) * flow * f.flow_ratio / fil_area;
-    let mut w = Writer { s, pos: [0.0, 0.0, 0.0], retracted: 0.0, hopped: false, accel: 0.0, trail: vec![] };
+    // calibration print: the flow of the current band
+    let band_flow = std::cell::Cell::new(1.0_f64);
+    let e_per = |w: f64, h: f64, flow: f64| bead_area(w, h) * flow * f.flow_ratio * band_flow.get() / fil_area;
+    let mut w = Writer { s, pos: [0.0, 0.0, 0.0], retracted: 0.0, hopped: false, accel: 0.0, trail: vec![], retract_override: None };
+    let calib = s.calibration.as_ref();
+    let mut band_now: Option<usize> = None;
     // the start G-code leaves the nozzle somewhere near the front left; travel from there
     w.pos = [plan.first_min[0], plan.first_min[1], q.first_layer_height + 0.6];
     let mut layer_ops: Vec<Vec<Op>> = Vec::with_capacity(plan.layers.len());
@@ -550,7 +556,22 @@ pub fn write(plan: &Plan, s: &Settings, thumb: Option<(usize, Vec<u8>)>, now: &s
         if matches!(p.flavor, Flavor::Klipper) {
             ops.push(Op::Raw(format!("SET_PRINT_STATS_INFO CURRENT_LAYER={}", li + 1)));
         }
-        if li == 1 {
+        if let Some(c) = calib {
+            let b = c.band_at(layer.z);
+            if b != band_now {
+                band_now = b;
+                if let Some(b) = b {
+                    let v = c.value(b);
+                    ops.push(Op::Comment(format!(";KALIBRIERUNG {} = {}", c.kind.what(), c.label(b))));
+                    match c.kind {
+                        super::calibrate::CalibKind::Temperature => ops.push(Op::Raw(format!("M104 S{}", template::fmt_num(v)))),
+                        super::calibrate::CalibKind::Flow => band_flow.set(v),
+                        super::calibrate::CalibKind::Retraction => w.retract_override = Some(v),
+                    }
+                }
+            }
+        }
+        if li == 1 && !calib.is_some_and(|c| c.kind == super::calibrate::CalibKind::Temperature && c.band_at(layer.z).is_some()) {
             if (f.nozzle_temp - f.nozzle_temp_first).abs() > 0.1 {
                 ops.push(Op::Raw(format!("M104 S{}", template::fmt_num(f.nozzle_temp))));
             }

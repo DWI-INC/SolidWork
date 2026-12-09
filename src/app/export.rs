@@ -95,7 +95,7 @@ fn crc32(data: &[u8]) -> u32 {
 }
 
 /// Minimal ZIP writer (stored entries), enough for the 3MF package.
-fn zip_stored(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+pub fn zip_stored(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let mut out = vec![];
     let mut central = vec![];
     for (name, data) in entries {

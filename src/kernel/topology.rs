@@ -1022,7 +1022,8 @@ impl Topology {
                 let (e1, e2) = (b - a, c - a);
                 let pv = d.cross(e2);
                 let det = e1.dot(pv);
-                if det.abs() < 1e-14 {
+                // nearly edge-on or sliver triangles give no reliable hit
+                if det.abs() < 1e-14 || det.abs() < 1e-10 * e1.length() * e2.length() * d.length() {
                     continue;
                 }
                 let inv = 1.0 / det;
@@ -1056,7 +1057,8 @@ impl Topology {
                 let (e1, e2) = (b - a, c - a);
                 let pv = d.cross(e2);
                 let det = e1.dot(pv);
-                if det.abs() < 1e-14 {
+                // nearly edge-on or sliver triangles give no reliable hit
+                if det.abs() < 1e-14 || det.abs() < 1e-10 * e1.length() * e2.length() * d.length() {
                     continue;
                 }
                 let inv = 1.0 / det;
@@ -1095,7 +1097,8 @@ impl Topology {
                 let (e1, e2) = (b - a, c - a);
                 let pv = d.cross(e2);
                 let det = e1.dot(pv);
-                if det.abs() < 1e-14 {
+                // nearly edge-on or sliver triangles give no reliable hit
+                if det.abs() < 1e-14 || det.abs() < 1e-10 * e1.length() * e2.length() * d.length() {
                     continue;
                 }
                 let inv = 1.0 / det;

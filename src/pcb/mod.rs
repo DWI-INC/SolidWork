@@ -15,6 +15,7 @@ pub mod circuit;
 pub mod devices;
 pub mod demo;
 pub mod drc;
+pub mod enclosure;
 pub mod fab;
 pub mod footprints;
 pub mod geom;

@@ -228,6 +228,15 @@ pub enum Icon {
     FlexRounds,
     Islands,
     Weld,
+    // Schweißen (assembly welding)
+    WeldFillet,
+    WeldGroove,
+    WeldSpot,
+    WeldPlug,
+    WeldPrep,
+    WeldSymbol,
+    WeldTable,
+    WeldSetup,
     Mold,
     Moldbase,
     GenDesign,
@@ -540,6 +549,8 @@ pub enum Icon {
     FabPrint,
     FabCnc,
     FabPcb,
+    /// Anwendungen ▸ 2D-Konstruktion
+    Fab2d,
     PcbSchematic,
     PcbBoard,
     PcbSymbol,
@@ -564,6 +575,29 @@ pub enum Icon {
     PcbFlip,
     PcbRules,
     PcbLayers,
+    // Mechanismus application
+    Mechanism,
+    MechJoint,
+    MechGear,
+    MechCam,
+    MechServo,
+    MechAnalysis,
+    MechPlayback,
+    MechMeasure,
+    MechDrag,
+    MechGround,
+    MechHome,
+    // Blech (sheet metal)
+    SmWall,
+    SmFlange,
+    SmBend,
+    SmUnbend,
+    SmRebend,
+    SmPunch,
+    SmForm,
+    SmFlat,
+    SmDxf,
+    SmSetup,
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
@@ -1514,6 +1548,18 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, enabled: bool) {
             }
             k.poly(&[(5.6, 5.4), (10.4, 5.4), (10.4, 10.6), (5.6, 10.6)], rgb(40, 44, 50), None);
             k.circle((6.6, 6.4), 0.45, MID, None);
+        }
+        Fab2d => {
+            // a drafting sheet with a contour, a centre mark and a dimension
+            k.poly(&[(1.5, 1.5), (14.5, 1.5), (14.5, 14.5), (1.5, 14.5)], WHITE, Some(MID));
+            let ink = rgb(30, 60, 140);
+            k.path(&[(3.5, 11.5), (3.5, 4.5), (8.0, 4.5), (8.0, 8.0), (12.5, 8.0), (12.5, 11.5), (3.5, 11.5)], 1.1, ink);
+            k.circle((5.8, 9.4), 1.0, WHITE, Some((0.8, ink)));
+            let dim = rgb(214, 96, 30);
+            k.path(&[(3.5, 13.2), (12.5, 13.2)], 0.7, dim);
+            k.poly(&[(3.5, 13.2), (4.8, 12.6), (4.8, 13.8)], dim, None);
+            k.poly(&[(12.5, 13.2), (11.2, 12.6), (11.2, 13.8)], dim, None);
+            k.dashed((10.3, 6.0), (10.3, 12.4), 0.5, rgb(200, 50, 190), 1.4, 0.8);
         }
         PcbGroup | PcbBoard => {
             k.poly(&[(1.5, 3.0), (14.5, 3.0), (14.5, 13.5), (1.5, 13.5)], rgb(46, 128, 74), Some(rgb(24, 80, 44)));
@@ -3599,6 +3645,52 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, enabled: bool) {
             k.poly(&[(1.0, 15.0), (1.0, 3.0), (5.0, 3.0), (5.0, 11.0), (15.0, 11.0), (15.0, 15.0)], LIGHT, Some(DARK));
             k.poly(&[(5.0, 7.0), (5.0, 11.0), (9.0, 11.0)], RED, None);
         }
+        // Schweißen: two plates and the seam (red)
+        WeldFillet => {
+            k.poly(&[(1.0, 15.0), (1.0, 11.0), (15.0, 11.0), (15.0, 15.0)], LIGHT, Some(DARK));
+            k.poly(&[(6.0, 11.0), (6.0, 1.0), (10.0, 1.0), (10.0, 11.0)], LIGHT, Some(DARK));
+            k.poly(&[(10.0, 11.0), (10.0, 6.5), (14.5, 11.0)], RED, None);
+            k.poly(&[(6.0, 11.0), (6.0, 6.5), (1.5, 11.0)], RED, None);
+        }
+        WeldGroove => {
+            k.poly(&[(1.0, 7.0), (6.0, 7.0), (7.5, 13.0), (1.0, 13.0)], LIGHT, Some(DARK));
+            k.poly(&[(15.0, 7.0), (10.0, 7.0), (8.5, 13.0), (15.0, 13.0)], LIGHT, Some(DARK));
+            k.poly(&[(5.5, 6.0), (10.5, 6.0), (8.6, 13.0), (7.4, 13.0)], RED, None);
+        }
+        WeldSpot => {
+            k.poly(&[(1.0, 10.0), (15.0, 10.0), (15.0, 14.0), (1.0, 14.0)], LIGHT, Some(DARK));
+            k.poly(&[(3.0, 6.0), (13.0, 6.0), (13.0, 10.0), (3.0, 10.0)], LIGHT, Some(DARK));
+            for x in [5.5, 10.5] {
+                k.circle((x, 10.0), 1.9, RED, None);
+            }
+        }
+        WeldPlug => {
+            k.poly(&[(1.0, 10.0), (15.0, 10.0), (15.0, 14.0), (1.0, 14.0)], LIGHT, Some(DARK));
+            k.poly(&[(3.0, 5.0), (13.0, 5.0), (13.0, 10.0), (3.0, 10.0)], LIGHT, Some(DARK));
+            k.poly(&[(6.0, 4.0), (10.0, 4.0), (10.0, 10.0), (6.0, 10.0)], RED, None);
+        }
+        WeldPrep => {
+            k.poly(&[(1.0, 6.0), (7.0, 6.0), (4.0, 14.0), (1.0, 14.0)], LIGHT, Some(DARK));
+            k.poly(&[(15.0, 6.0), (9.0, 6.0), (12.0, 14.0), (15.0, 14.0)], LIGHT, Some(DARK));
+            k.path(&[(6.0, 3.0), (8.0, 1.0), (10.0, 3.0)], 1.4, BLUE);
+        }
+        WeldSymbol => {
+            k.path(&[(2.0, 14.0), (6.0, 9.0), (15.0, 9.0)], 1.3, DARK);
+            k.poly(&[(9.0, 9.0), (9.0, 4.0), (14.0, 9.0)], WHITE, Some(RED));
+            k.path(&[(7.0, 11.0), (15.0, 11.0)], 1.0, MID);
+        }
+        WeldTable => {
+            k.poly(&[(1.0, 2.0), (15.0, 2.0), (15.0, 14.0), (1.0, 14.0)], WHITE, Some(DARK));
+            for y in [5.0, 8.0, 11.0] {
+                k.path(&[(1.0, y), (15.0, y)], 0.8, MID);
+            }
+            k.poly(&[(3.0, 13.0), (3.0, 9.0), (7.0, 13.0)], RED, None);
+        }
+        WeldSetup => {
+            k.poly(&[(1.0, 15.0), (1.0, 11.0), (15.0, 11.0), (15.0, 15.0)], LIGHT, Some(DARK));
+            k.path(&[(3.0, 9.0), (11.0, 1.5)], 2.2, DARK);
+            k.circle((3.0, 9.5), 1.6, RED, None);
+        }
         Mold | Moldbase => {
             k.poly(&[(2.0, 6.0), (8.0, 3.0), (14.0, 6.0), (8.0, 9.0)], rgb(170, 220, 250), Some(BLUE));
             k.poly(&[(2.0, 6.0), (8.0, 9.0), (8.0, 12.0), (2.0, 9.0)], rgb(90, 170, 230), Some(BLUE));
@@ -3975,6 +4067,134 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, enabled: bool) {
             k.path(&[(5.5, 6.0), (5.5, 14.5)], 0.8, MID);
             k.arrow((8.0, 4.0), (15.0, 4.0), 1.4, MID, 3.0);
         }
+        // ---- Mechanismus ----
+        Mechanism | MechJoint => {
+            // two links on a pin
+            k.path(&[(2.5, 13.0), (8.0, 8.0)], 3.2, rgb(90, 140, 210));
+            k.path(&[(8.0, 8.0), (14.0, 5.0)], 3.2, rgb(240, 170, 60));
+            k.circle((8.0, 8.0), 2.2, WHITE, Some((1.2, DARK)));
+            if icon == Mechanism {
+                k.circle((2.5, 13.0), 1.6, DARK, None);
+                k.arc((8.0, 8.0), 6.0, 6.0, 200.0, 280.0).windows(2).for_each(|w| k.path(w, 1.0, GREEN));
+            }
+        }
+        MechGear => {
+            for (c, r, n) in [((5.5, 9.5), 4.2, 8), ((12.0, 5.0), 3.2, 6)] {
+                for i in 0..n {
+                    let t = (i as f32 * 360.0 / n as f32).to_radians();
+                    k.path(&[(c.0 + r * t.cos(), c.1 + r * t.sin()), (c.0 + (r + 1.4) * t.cos(), c.1 + (r + 1.4) * t.sin())], 1.6, DARK);
+                }
+                k.circle(c, r, LIGHT, Some((1.0, DARK)));
+                k.circle(c, 1.0, DARK, None);
+            }
+        }
+        MechCam => {
+            k.circle((7.0, 10.0), 5.0, rgb(240, 190, 90), Some((1.0, YO)));
+            k.circle((6.0, 10.5), 1.0, DARK, None);
+            k.poly(&[(10.0, 1.0), (12.5, 1.0), (12.5, 6.0), (10.0, 6.0)], LIGHT, Some(DARK));
+            k.circle((11.2, 6.2), 1.3, WHITE, Some((1.0, DARK)));
+        }
+        MechServo => {
+            k.poly(&[(1.5, 5.0), (10.0, 5.0), (10.0, 13.0), (1.5, 13.0)], rgb(90, 140, 210), Some(rgb(30, 70, 140)));
+            k.path(&[(10.0, 9.0), (13.0, 9.0)], 2.0, DARK);
+            let a = k.arc((13.0, 9.0), 2.6, 4.5, 300.0, 60.0 + 360.0);
+            k.path(&a, 1.3, GREEN);
+            k.head(a[a.len() - 1], a[a.len() - 3], 2.6, GREEN);
+        }
+        MechAnalysis => {
+            k.path(&[(2.0, 14.0), (2.0, 2.0)], 1.0, DARK);
+            k.path(&[(2.0, 14.0), (14.5, 14.0)], 1.0, DARK);
+            let wave: Vec<P> = (0..=24).map(|i| (2.5 + i as f32 * 0.5, 8.0 - 4.5 * (i as f32 * 0.5).sin())).collect();
+            k.path(&wave, 1.6, BLUE);
+            k.circle((12.0, 4.0), 2.6, rgb(214, 50, 46), None);
+            k.poly(&[(11.2, 2.8), (13.4, 4.0), (11.2, 5.2)], WHITE, None);
+        }
+        MechPlayback => {
+            k.poly(&[(1.5, 3.0), (14.5, 3.0), (14.5, 12.0), (1.5, 12.0)], rgb(40, 44, 52), None);
+            k.poly(&[(6.0, 5.0), (11.0, 7.5), (6.0, 10.0)], WHITE, None);
+            k.path(&[(1.5, 14.2), (14.5, 14.2)], 1.0, MID);
+            k.circle((6.0, 14.2), 1.3, GREEN, None);
+        }
+        MechMeasure => {
+            k.path(&[(2.0, 14.0), (2.0, 2.0)], 1.0, DARK);
+            k.path(&[(2.0, 14.0), (14.5, 14.0)], 1.0, DARK);
+            k.path(&[(3.0, 12.0), (6.0, 6.0), (9.0, 9.0), (14.0, 3.0)], 1.6, RED);
+            for q in [(6.0, 6.0), (9.0, 9.0)] {
+                k.circle(q, 1.1, WHITE, Some((1.0, RED)));
+            }
+        }
+        MechDrag => {
+            k.path(&[(3.0, 13.0), (9.0, 7.0)], 3.0, rgb(90, 140, 210));
+            k.circle((3.0, 13.0), 1.6, DARK, None);
+            // hand cursor
+            k.poly(&[(9.0, 4.0), (10.5, 4.0), (10.5, 8.0), (14.0, 8.5), (14.0, 13.5), (10.0, 14.5), (8.0, 11.0), (9.0, 10.0)], WHITE, Some(DARK));
+        }
+        MechGround => {
+            k.circle((8.0, 6.0), 2.6, WHITE, Some((1.2, DARK)));
+            k.poly(&[(8.0, 7.0), (12.0, 12.0), (4.0, 12.0)], LIGHT, Some(DARK));
+            k.path(&[(2.0, 12.5), (14.0, 12.5)], 1.4, DARK);
+            for x in [3.0, 6.0, 9.0, 12.0] {
+                k.path(&[(x + 1.5, 12.5), (x, 15.0)], 1.0, DARK);
+            }
+        }
+        MechHome => {
+            k.poly(&[(8.0, 2.0), (14.5, 8.0), (12.5, 8.0), (12.5, 14.0), (3.5, 14.0), (3.5, 8.0), (1.5, 8.0)], LIGHT, Some(DARK));
+            k.circle((8.0, 10.5), 1.8, rgb(90, 140, 210), None);
+        }
+        // Blech (sheet metal)
+        SmWall => {
+            k.poly(&[(1.0, 10.0), (10.0, 6.0), (15.0, 8.0), (6.0, 12.0)], GL_T, Some(GL_O));
+            k.poly(&[(1.0, 10.0), (6.0, 12.0), (6.0, 13.2), (1.0, 11.2)], GL_L, Some(GL_O));
+            k.poly(&[(6.0, 12.0), (15.0, 8.0), (15.0, 9.2), (6.0, 13.2)], GL_R, Some(GL_O));
+        }
+        SmFlange => {
+            k.poly(&[(1.0, 11.0), (9.0, 7.5), (13.0, 9.0), (5.0, 12.5)], GL_T, Some(GL_O));
+            k.poly(&[(9.0, 7.5), (13.0, 9.0), (13.0, 2.0), (9.0, 0.5)], YT, Some(YO));
+            k.path(&[(5.0, 12.5), (13.0, 9.0)], 1.0, GL_O);
+        }
+        SmBend => {
+            let pts: Vec<P> = vec![(1.0, 13.0), (5.0, 13.0)].into_iter().chain(k.arc((5.0, 9.0), 4.0, 4.0, 270.0, 360.0)).chain([(9.0, 2.0)]).collect();
+            k.path(&pts, 2.4, GL_O);
+            k.path(&pts, 1.0, GL_T);
+        }
+        SmUnbend => {
+            k.path(&[(1.0, 11.0), (15.0, 11.0)], 2.4, GL_O);
+            k.dashed((8.0, 9.0), (8.0, 13.0), 0.8, RED, 1.2, 1.0);
+            let a = k.arc((8.0, 11.0), 5.0, 5.0, 100.0, 160.0);
+            k.path(&a, 1.0, BLUE);
+            k.head((3.3, 9.3), (4.0, 7.5), 2.5, BLUE);
+        }
+        SmRebend => {
+            k.path(&[(1.0, 13.0), (8.0, 13.0), (8.0, 3.0)], 2.4, GL_O);
+            let a = k.arc((8.0, 13.0), 6.0, 6.0, 15.0, 75.0);
+            k.path(&a, 1.0, BLUE);
+            k.head((9.6, 7.2), (12.0, 8.5), 2.5, BLUE);
+        }
+        SmPunch => {
+            k.poly(&[(1.0, 10.0), (10.0, 6.0), (15.0, 8.0), (6.0, 12.0)], GL_T, Some(GL_O));
+            k.circle((8.0, 9.0), 2.0, WHITE, Some((1.0, GL_O)));
+            k.arrow((8.0, 0.5), (8.0, 6.0), 1.4, RED, 2.5);
+        }
+        SmForm => {
+            let pts = [(1.0, 12.0), (4.0, 12.0), (6.0, 7.0), (10.0, 7.0), (12.0, 12.0), (15.0, 12.0)];
+            k.path(&pts, 2.4, GL_O);
+            k.path(&pts, 1.0, GL_T);
+        }
+        SmFlat => {
+            k.poly(&[(1.0, 4.0), (15.0, 4.0), (15.0, 13.0), (1.0, 13.0)], GL_T, Some(GL_O));
+            k.dashed((5.0, 4.0), (5.0, 13.0), 0.8, RED, 1.2, 1.0);
+            k.dashed((11.0, 4.0), (11.0, 13.0), 0.8, RED, 1.2, 1.0);
+        }
+        SmDxf => {
+            k.poly(&[(1.0, 3.0), (11.0, 3.0), (11.0, 14.0), (1.0, 14.0)], WHITE, Some(MID));
+            k.text((6.0, 8.5), "DXF", 4.2, DARK);
+            k.arrow((10.0, 11.0), (15.5, 11.0), 1.4, GREEN, 3.0);
+        }
+        SmSetup => {
+            k.poly(&[(1.0, 12.0), (1.0, 9.0), (3.0, 9.0), (3.0, 10.0), (11.0, 10.0), (11.0, 12.0)], GL_T, Some(GL_O));
+            k.ring((12.0, 5.0), 2.6, 1.6, DARK);
+            k.circle((12.0, 5.0), 0.9, DARK, None);
+        }
     }
 }
 
@@ -4007,6 +4227,20 @@ pub fn for_feature(k: &crate::model::features::FeatureKind) -> Icon {
             BodyOp::Split => Icon::Trim,
             _ => Icon::Merge,
         },
+        // Blech
+        F::Sheet(d) => {
+            use crate::model::sheet::SheetOp;
+            match d.op {
+                SheetOp::Wall(_) => Icon::SmWall,
+                SheetOp::Flange(_) => Icon::SmFlange,
+                SheetOp::Bend(_) => Icon::SmBend,
+                SheetOp::Unbend(_) => Icon::SmUnbend,
+                SheetOp::Rebend(_) => Icon::SmRebend,
+                SheetOp::Punch(_) => Icon::SmPunch,
+                SheetOp::Form(_) => Icon::SmForm,
+                SheetOp::FlatPattern => Icon::SmFlat,
+            }
+        }
         F::Flex(d) => {
             use crate::model::features::FlexOp;
             match d.op {

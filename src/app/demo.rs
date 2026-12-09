@@ -215,6 +215,20 @@ impl App {
             "htl" => Some(Tab::Htl),
             _ => None,
         };
+        // FREO_DEMO=weld[:<view>] shows the welded demo frame in the Schweißen application
+        if scene == "weld" || scene.starts_with("weld:") {
+            self.weld_demo(scene.strip_prefix("weld:").unwrap_or(""));
+            return;
+        }
+        // FREO_DEMO=blech:<scene> shows the sheet metal demo part (see `blech_demo`)
+        if let Some(which) = scene.strip_prefix("blech:") {
+            self.blech_demo(which);
+            return;
+        }
+        // FREO_DEMO=flex:<view> shows the Flexible Modellierung demo part (src/app/flex.rs)
+        if let Some(which) = scene.strip_prefix("flex:") {
+            return self.demo_flex(which);
+        }
         // FREO_DEMO=app:<tool> opens a tool of the Anwendungen tab on the bracket
         if let Some(which) = scene.strip_prefix("app:") {
             self.data = bracket();
@@ -222,6 +236,11 @@ impl App {
             self.fit_pending = true;
             self.tab = Tab::Apps;
             self.demo_app_tool(which);
+            return;
+        }
+        // FREO_DEMO=mech:<view> opens the Mechanismus application on a four-bar linkage
+        if let Some(which) = scene.strip_prefix("mech:") {
+            self.mech_demo(which);
             return;
         }
         // FREO_DEMO=cnc:<view> computes the bracket on a mill and shows the CNC simulation
@@ -250,6 +269,86 @@ impl App {
             }
             self.cnc.deviation = which.contains("dev");
             self.cnc.report_open = which.contains("report");
+            return;
+        }
+        // FREO_DEMO=d2:<view> opens the 2D-Konstruktion on the sample mounting plate
+        // (views: plan, select, layers, plot, circle, trim, paper, new)
+        if let Some(which) = scene.strip_prefix("d2:") {
+            if which == "new" {
+                self.new_dialog = Some(super::assembly::NewDialog { draft: true, idea: false, assembly: false, drawing: false, name: "konstr0001".into(), common: String::new(), template: true, focus: true });
+                return;
+            }
+            self.leave_home();
+            self.d2.set_session(crate::draft::demo_session());
+            self.d2_open();
+            self.d2.paper = !which.contains("dark");
+            if which.contains("select") {
+                // the bore Ø40
+                let hs: Vec<crate::draft::doc::Handle> = self.d2.s.doc().map(|d| d.model.iter().filter(|e| matches!(&e.kind, crate::draft::doc::EntityKind::Circle(c) if (c.radius - 20.0).abs() < 1e-9)).map(|e| e.handle).collect()).unwrap_or_default();
+                self.d2.s.set_selection(hs);
+            }
+            if which.contains("layers") {
+                self.d2.layers_open = true;
+            }
+            if which.contains("plot") {
+                self.d2.plot = Some(super::draft2d::PlotDlg { paper: 0, ..Default::default() });
+            }
+            if which.contains("circle") {
+                self.d2.type_line("KREIS");
+                self.d2.type_line("140;110");
+            }
+            if which.contains("line") {
+                self.d2.s.settings.orthomode = true;
+                self.d2.type_line("LINIE");
+                self.d2.type_line("130;100");
+            }
+            if which.contains("trim") {
+                self.d2.type_line("STUTZEN");
+            }
+            if which.contains("param") {
+                self.d2.page = super::draft2d::D2Page::Param;
+                self.d2.params_open = true;
+                // the outline of the plate, constrained automatically
+                let hs: Vec<String> = self.d2.s.doc().map(|d| d.model.iter().filter(|e| e.common.layer == "KONTUR").map(|e| e.handle.hex()).collect()).unwrap_or_default();
+                let _ = self.d2.s.execute("autoconstrain", &serde_json::json!({ "handles": hs }));
+            }
+            if which.contains("symbols") {
+                self.d2.symbols_open = true;
+            }
+            if which.contains("sheet") {
+                self.d2.page = super::draft2d::D2Page::Blatt;
+                let spec = crate::draft::sheet::SheetSpec::new("Blatt 1");
+                if crate::draft::sheet::new_sheet(&mut self.d2.s, &spec).is_ok() {
+                    self.d2.show_space("Blatt 1");
+                }
+            }
+            return;
+        }
+        // FREO_DEMO=mould:<view> opens Formenbau on the demo housing: draft (draft colours),
+        // parting (line and surface), feed (sprue, runner, gate, cooling), split (opened halves),
+        // half (half open), closed, dialogs (Schwindung and Anguss dialogs)
+        if let Some(which) = scene.strip_prefix("mould:") {
+            if std::env::var_os("FREO_DEMO_KEEP").is_none() {
+                self.data = super::formenbau::demo_part();
+            }
+            self.regenerate(false);
+            self.mould_open();
+            self.mould.setup.shrink = crate::apps::mould::Shrink::iso(0.6);
+            self.mould.show_draft = which.contains("draft");
+            self.mould.show_parting = true;
+            self.mould.show_surface = which.contains("parting");
+            if which.contains("feed") || which.contains("split") || which.contains("half") || which.contains("closed") {
+                self.mould.setup = self.mould.setup.clone().with_feed();
+            }
+            if which.contains("dialogs") {
+                self.mould.shrink_dlg = true;
+                self.mould.feed_dlg = true;
+            }
+            self.mould_sync();
+            if which.contains("split") || which.contains("half") || which.contains("closed") {
+                self.mould_split_blocking();
+                self.mould.open_t = if which.contains("half") { 0.45 } else if which.contains("closed") { 0.0 } else { 1.0 };
+            }
             return;
         }
         // FREO_DEMO=pcb:<view> opens the Leiterplatte application on the sample LED blinker
@@ -1230,7 +1329,7 @@ impl App {
             "newdialog" => {
                 self.data = bracket();
                 self.regenerate(false);
-                self.new_dialog = Some(super::assembly::NewDialog { idea: false, assembly: true, drawing: false, name: "asm0001".into(), common: String::new(), template: true, focus: true });
+                self.new_dialog = Some(super::assembly::NewDialog { draft: false, idea: false, assembly: true, drawing: false, name: "asm0001".into(), common: String::new(), template: true, focus: true });
             }
             _ if scene.starts_with("libpart:") => {
                 let i: usize = scene[8..].parse().unwrap_or(0);

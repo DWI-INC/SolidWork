@@ -364,7 +364,7 @@ fn projected_area(topo: &Topology, d: V3, e1: V3, e2: V3, r1: (f64, f64), r2: (f
 }
 
 /// Parting plane: the level of the largest section (where the silhouette lies).
-fn parting_level(topo: &Topology, d: V3, range: (f64, f64)) -> f64 {
+pub fn parting_level(topo: &Topology, d: V3, range: (f64, f64)) -> f64 {
     let n = 48;
     let levels: Vec<(f64, f64)> = (1..n)
         .map(|i| {

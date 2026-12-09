@@ -44,8 +44,36 @@ pub fn simple_loop(pts: Vec<V2>) -> ProfileLoop {
     ProfileLoop { pts, seg_ent: vec![0; n], seg_rad: vec![None; n] }
 }
 
-/// Extrude from z0 (sketch side, original profile) to z1 (far side, tapered profile).
+/// A body from the exact kernel as polygons, if it is valid; the tags are taken over only then.
+fn exact(tags: &mut TagAllocator, build: impl FnOnce(&mut TagAllocator) -> Option<super::brep::Body>) -> Option<Vec<CPolygon>> {
+    // SW_NO_BREP=1 switches the exact path off (to compare against the polygon generators)
+    if std::env::var("SW_NO_BREP").is_ok() {
+        return None;
+    }
+    let mut t = tags.clone();
+    let body = build(&mut t)?;
+    body.validate().ok()?;
+    let polys = super::brep::tess::tessellate(&body, &Default::default());
+    if polys.is_empty() || signed_volume(&polys).abs() < 1e-12 {
+        return None;
+    }
+    *tags = t;
+    Some(orient_outward(polys))
+}
+
+/// Extrude from z0 (sketch side, original profile) to z1 (far side, tapered profile): exact
+/// planes and cylinders when there is no taper, else the polygon generator.
 pub fn extrude(regions: &[ProfileRegion], frame: &Frame, z0: f64, z1: f64, taper: f64, tags: &mut TagAllocator, owner: u64) -> Vec<CPolygon> {
+    if taper == 0.0 {
+        if let Some(p) = exact(tags, |t| super::brep::make::extrude(regions, frame, z0, z1, t, owner)) {
+            return p;
+        }
+    }
+    extrude_polygons(regions, frame, z0, z1, taper, tags, owner)
+}
+
+/// The polygon extrusion (any taper).
+pub fn extrude_polygons(regions: &[ProfileRegion], frame: &Frame, z0: f64, z1: f64, taper: f64, tags: &mut TagAllocator, owner: u64) -> Vec<CPolygon> {
     let mut polys = Vec::new();
     let (lo, hi) = (z0.min(z1), z0.max(z1));
     let grow = (z1 - z0).abs() * taper.to_radians().tan();
@@ -92,7 +120,17 @@ pub fn extrude(regions: &[ProfileRegion], frame: &Frame, z0: f64, z1: f64, taper
     orient_outward(polys)
 }
 
+/// Revolve about the sketch axis from a0 to a1: exact cylinders, cones, spheres, tori and planes
+/// where the profile allows, else the polygon generator.
 pub fn revolve(regions: &[ProfileRegion], frame: &Frame, axis_p: V2, axis_d: V2, a0: f64, a1: f64, tags: &mut TagAllocator, owner: u64) -> Vec<CPolygon> {
+    if let Some(p) = exact(tags, |t| super::brep::make::revolve(regions, frame, axis_p, axis_d, a0, a1, t, owner)) {
+        return p;
+    }
+    revolve_polygons(regions, frame, axis_p, axis_d, a0, a1, tags, owner)
+}
+
+/// The polygon revolution.
+pub fn revolve_polygons(regions: &[ProfileRegion], frame: &Frame, axis_p: V2, axis_d: V2, a0: f64, a1: f64, tags: &mut TagAllocator, owner: u64) -> Vec<CPolygon> {
     let a = frame.to_world(axis_p);
     let u = safe_norm(frame.dir_to_world(axis_d), V3::Y);
     let sweep = a1 - a0;

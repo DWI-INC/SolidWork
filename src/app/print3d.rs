@@ -8,6 +8,7 @@ use super::print_gl::{Beads, Colors, Frame as GlFrame, PlateRenderer, Scene};
 use super::print_models;
 use super::ribbon::{drop_menu, group, large, menu_row, small, split, stack, theme::*, tiny};
 use super::*;
+use crate::slicer::calibrate::{CalibKind, Calibration};
 use crate::slicer::config::*;
 use crate::slicer::gcode::{self, Kind};
 use crate::slicer::mesh::{self as smesh, Mesh, Placement};
@@ -100,6 +101,27 @@ pub struct Job {
 }
 
 /// The part as modelled, in the printer frame (Z up), with smooth normals for display.
+/// Another part on the print plate, next to the open one.
+pub struct PlateItem {
+    pub name: String,
+    pub mesh: Arc<Mesh>,
+    shade: Arc<Vec<[(DVec3, DVec3); 3]>>,
+    pub placement: Placement,
+}
+
+impl PlateItem {
+    pub fn new(name: String, mesh: Mesh) -> PlateItem {
+        let shade = (0..mesh.t.len())
+            .map(|i| {
+                let [a, b, c] = mesh.tri(i);
+                let n = (b - a).cross(c - a).normalize_or_zero();
+                [(a, n), (b, n), (c, n)]
+            })
+            .collect();
+        PlateItem { name, mesh: Arc::new(mesh), shade: Arc::new(shade), placement: Placement::default() }
+    }
+}
+
 struct Part {
     gen: u64,
     mesh: Arc<Mesh>,
@@ -120,6 +142,11 @@ pub struct PrintUi {
     pub settings: Settings,
     pub quality: usize,
     pub placement: Placement,
+    /// further parts printed together with the open one
+    pub plate: Vec<PlateItem>,
+    /// a calibration print replaces everything on the plate while it is chosen
+    pub calib_item: Option<PlateItem>,
+    pub calib_pick: usize,
     pub user_printers: Vec<Printer>,
     pub job: Option<Job>,
     pub ready: Option<Arc<Ready>>,
@@ -143,6 +170,10 @@ pub struct PrintUi {
     pub printer_dlg: Option<PrinterDlg>,
     pub stats_open: bool,
     pub lay_flat_pick: bool,
+    /// painting on the part: which mark, brush radius (mm), placement the marks belong to
+    pub paint_tool: Option<PaintKind>,
+    pub paint_radius: f64,
+    paint_place: String,
     drag: Option<[f64; 2]>,
     part: Option<Part>,
     pub(super) scene: Option<(u64, Arc<Scene>, usize)>,
@@ -197,6 +228,9 @@ impl Default for PrintUi {
             settings,
             quality: 3,
             placement: Placement::default(),
+            plate: vec![],
+            calib_item: None,
+            calib_pick: 0,
             user_printers: vec![],
             job: None,
             ready: None,
@@ -218,6 +252,9 @@ impl Default for PrintUi {
             printer_dlg: None,
             stats_open: false,
             lay_flat_pick: false,
+            paint_tool: None,
+            paint_radius: 3.0,
+            paint_place: String::new(),
             drag: None,
             part: None,
             scene: None,
@@ -269,6 +306,8 @@ impl PrintUi {
     pub fn to_json(&self) -> String {
         let mut settings = self.settings.clone();
         settings.events.clear();
+        settings.calibration = None;
+        settings.process.paint.clear();
         serde_json::to_string(&Saved { settings, quality: self.quality, user_printers: self.user_printers.clone(), net: self.net.clone(), in_printer: self.in_printer }).unwrap_or_default()
     }
     pub fn load_json(&mut self, s: &str) {
@@ -897,7 +936,140 @@ impl App {
     fn print_key(&self) -> u64 {
         let s = serde_json::to_string(&self.print.settings).unwrap_or_default();
         let p = serde_json::to_string(&self.print.placement).unwrap_or_default();
-        hash_of(&[&s, &p, &self.print_part_gen().to_string()])
+        hash_of(&[&s, &p, &self.print_part_gen().to_string(), &self.print_plate_key()])
+    }
+
+    /// Puts a calibration print on the plate (alone) and sets its bands.
+    pub fn print_calibrate(&mut self, kind: CalibKind) {
+        let c = Calibration::suggest(kind, &self.print.settings);
+        self.print.calib_item = Some(PlateItem::new(kind.name().into(), c.mesh()));
+        self.print.calib_pick = 0;
+        self.say(
+            format!("3D-Druck: {} – {} von {} bis {} in {} Bändern. Slicen, drucken, dann das beste Band wählen und übernehmen.", kind.name(), kind.what(), c.label(0), c.label(c.bands as usize - 1), c.bands),
+            MsgKind::Info,
+        );
+        self.print.settings.calibration = Some(c);
+        self.print.paint_tool = None;
+        self.print.settings.process.paint.clear();
+        self.print.scene = None;
+        self.fit_pending = true;
+    }
+
+    /// Writes the chosen band into the filament profile and leaves calibration.
+    pub fn print_calibrate_apply(&mut self) {
+        let Some(c) = self.print.settings.calibration.clone() else { return };
+        let b = self.print.calib_pick.min(c.bands as usize - 1);
+        c.apply(b, &mut self.print.settings);
+        self.say(format!("3D-Druck: {} {} ins Filamentprofil „{}“ übernommen.", c.kind.what(), c.label(b), self.print.settings.filament.name), MsgKind::Success);
+        self.print_calibrate_end();
+    }
+
+    pub fn print_calibrate_end(&mut self) {
+        self.print.settings.calibration = None;
+        self.print.calib_item = None;
+        self.print.scene = None;
+        self.fit_pending = true;
+    }
+
+    /// Takes back the last stroke: the run of marks of the same kind at the end.
+    fn print_paint_undo(&mut self) {
+        let p = &mut self.print.settings.process.paint;
+        if let Some(k) = p.last().map(|m| m.kind) {
+            let keep = p.iter().rposition(|m| m.kind != k).map(|i| i + 1).unwrap_or(0);
+            // one stroke: marks laid down close together
+            let mut cut = p.len() - 1;
+            while cut > keep && {
+                let (a, b) = (p[cut - 1].at, p[cut].at);
+                ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt() < p[cut].r * 2.5
+            } {
+                cut -= 1;
+            }
+            p.truncate(cut);
+        }
+    }
+
+    /// The placement the painted marks belong to: moving or turning the part drops them.
+    fn print_place_key(&self) -> String {
+        serde_json::to_string(&self.print.placement).unwrap_or_default()
+    }
+
+    /// The other parts on the plate and where they are.
+    fn print_plate_key(&self) -> String {
+        let calib = self.print.calib_item.as_ref().map(|c| format!("calib:{}:", Arc::as_ptr(&c.mesh) as usize)).unwrap_or_default();
+        calib + &self.print.plate.iter().map(|it| format!("{}:{}:{}", it.name, Arc::as_ptr(&it.mesh) as usize, serde_json::to_string(&it.placement).unwrap_or_default())).collect::<Vec<_>>().join("|")
+    }
+
+    /// Adds parts (SolidWork parts or STL) to the print plate and arranges everything.
+    pub fn print_plate_add(&mut self) {
+        let Some(paths) = rfd::FileDialog::new().set_title("Teile zum Druckbett hinzufügen").set_directory(self.work_dir()).add_filter("Teile", &["pfprt", "stl"]).pick_files() else { return };
+        let mut added = 0;
+        for path in paths {
+            let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            match Self::print_load_mesh(&path) {
+                Ok(m) => {
+                    self.print.plate.push(PlateItem::new(name, m));
+                    added += 1;
+                }
+                Err(e) => self.say(format!("3D-Druck: {} – {}", name, e), MsgKind::Error),
+            }
+        }
+        if added > 0 {
+            self.print.scene = None;
+            self.print_arrange();
+        }
+    }
+
+    pub fn print_load_mesh(path: &std::path::Path) -> Result<Mesh, String> {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl")) {
+            return Mesh::from_stl(&bytes);
+        }
+        let data: crate::model::features::ModelData = serde_json::from_slice(&bytes).map_err(|e| format!("kein SolidWork-Teil ({})", e))?;
+        let r = crate::model::regen::run(&data);
+        let m = Mesh::from_world_triangles(&super::export::triangles(&r));
+        if m.is_empty() {
+            return Err("das Teil hat keine Geometrie".into());
+        }
+        Ok(m)
+    }
+
+    /// Lays all parts on the plate out side by side (each with its copies as one block).
+    pub fn print_arrange(&mut self) {
+        self.print_sync_part();
+        let p = &self.print.settings.printer;
+        let bed = p.bed_size();
+        let gap = self.print.placement.spacing.max(4.0);
+        let block = |pl: &Placement, m: &Mesh| {
+            let mut c = pl.clone();
+            c.center = Some([0.0, 0.0]);
+            let (lo, hi) = c.apply(m, (0.0, 0.0)).bbox();
+            (hi.x - lo.x, hi.y - lo.y)
+        };
+        let mut sizes = vec![];
+        if let Some(part) = &self.print.part {
+            sizes.push(block(&self.print.placement, &part.mesh));
+        }
+        for it in &self.print.plate {
+            sizes.push(block(&it.placement, &it.mesh));
+        }
+        // a round bed: use the square inside the circle
+        let (bx, by) = if p.shape == BedShape::Round { (p.bed_x / 2f64.sqrt(), p.bed_x / 2f64.sqrt()) } else { (p.bed_x, p.bed_y) };
+        let off = if p.shape == BedShape::Round { [bed.0 / 2.0 - bx / 2.0, bed.1 / 2.0 - by / 2.0] } else { [0.0, 0.0] };
+        match crate::slicer::fit::arrange(&sizes, bx - 2.0, by - 2.0, gap) {
+            Some(c) => {
+                let mut it = c.into_iter().map(|q| Some([q[0] + 1.0 + off[0], q[1] + 1.0 + off[1]]));
+                if self.print.part.is_some() {
+                    self.print.placement.center = it.next().flatten();
+                }
+                for x in self.print.plate.iter_mut() {
+                    x.placement.center = it.next().flatten();
+                }
+                let n = self.print.plate.len() + 1;
+                self.say(format!("3D-Druck: {} Teile auf dem Druckbett angeordnet.", n), MsgKind::Info);
+            }
+            None => self.say("3D-Druck: nicht alle Teile passen nebeneinander auf das Druckbett – Teile entfernen oder auf zwei Drucke aufteilen.", MsgKind::Warning),
+        }
+        self.print.scene = None;
     }
 
     /// The result on screen still matches the part and the settings.
@@ -905,9 +1077,113 @@ impl App {
         self.print.ready.is_some() && self.print.ready_key == self.print_key()
     }
 
-    fn placed_mesh(&self) -> Option<Mesh> {
+    /// The part as placed for the Tipps card: size and whether it fits the build volume.
+    /// Placing the mesh costs a pass over it, so the answer is kept until part, placement or
+    /// printer change.
+    pub(super) fn print_part_facts(&self, ctx: &egui::Context) -> Option<super::tipps_rules::PartInfo> {
+        let p = &self.print.settings.printer;
+        let key = hash_of(&[&serde_json::to_string(&self.print.placement).unwrap_or_default(), &self.print_part_gen().to_string(), &format!("{:?}{}{}{}", p.shape, p.bed_x, p.bed_y, p.height), &self.print_plate_key()]);
+        let id = egui::Id::new("print_part_facts");
+        if let Some((k, v)) = ctx.data(|d| d.get_temp::<(u64, Option<super::tipps_rules::PartInfo>)>(id)) {
+            if k == key {
+                return v;
+            }
+        }
+        let v = self.placed_mesh().filter(|m| !m.is_empty()).map(|m| {
+            let (lo, hi) = m.bbox();
+            let fits = hi.z <= p.height + 1e-6 && [[lo.x, lo.y], [hi.x, lo.y], [hi.x, hi.y], [lo.x, hi.y]].iter().all(|c| p.on_bed(c[0], c[1]));
+            super::tipps_rules::PartInfo { size: [hi.x - lo.x, hi.y - lo.y, hi.z - lo.z], fits }
+        });
+        ctx.data_mut(|d| d.insert_temp(id, (key, v)));
+        v
+    }
+
+    fn print_tips_card(&mut self, ui: &egui::Ui, rect: Rect) {
+        let part = self.print_part_facts(ui.ctx());
+        let ready = self.print.ready.clone();
+        let st = super::tipps_rules::SliceState {
+            part,
+            running: self.print.job.is_some(),
+            error: self.print.error.as_deref(),
+            sliced: ready.as_ref().map(|r| &r.sliced),
+            fresh: self.print_fresh(),
+            preview: self.print.preview,
+        };
+        let tips = super::tipps_rules::slicer(&self.print.settings, &st);
+        // above the move slider of the preview, and above the progress box while slicing
+        let lift = if (self.print.preview && self.print_top_moves() > 0) || self.print.job.is_some() { 60.0 } else { 0.0 };
+        if let Some(key) = super::tipps::card(ui, rect, "slicer", &tips, lift) {
+            self.print_tip_action(key);
+        }
+    }
+
+    /// A button on the Tipps card was clicked.
+    pub fn print_tip_action(&mut self, key: &str) {
+        let q = &mut self.print.settings.process;
+        match key {
+            "fit" => self.print_fit(),
+            "nozzle" => self.print_nozzle_open(),
+            "layer" => {
+                let h = super::tipps_rules::layer_for(self.print.settings.printer.nozzle);
+                q.layer_height = h;
+                self.say(format!("3D-Druck: Schichthöhe {} mm.", fmt_num(h, 2).replace('.', ",")), MsgKind::Info);
+            }
+            "brim" => {
+                q.brim = Brim::Outer;
+                q.brim_width = q.brim_width.max(5.0);
+                self.say("3D-Druck: Rand (Brim) außen eingeschaltet.", MsgKind::Info);
+            }
+            "walls" => q.wall_loops = q.wall_loops.max(2),
+            "top" => q.top_layers = super::tipps_rules::top_layers_for(q.layer_height),
+            "support" => self.print_auto_support(),
+            "layflat" => self.print_lay_flat_auto(),
+            _ => {}
+        }
+    }
+
+    /// Turns (or, if nothing else helps, scales) the part so that it fits the printer.
+    pub fn print_fit(&mut self) {
+        use crate::slicer::fit::{self, Fit, Volume};
+        self.print_sync_part();
+        let Some(part) = self.print.part.as_ref() else { return };
+        let p = &self.print.settings.printer;
+        let k = self.print.placement.scale.max(1e-6);
+        // the fitter works at the current scale
+        let v: Vec<DVec3> = part.mesh.v.iter().map(|q| *q * k).collect();
+        let vol = Volume { x: p.bed_x - 1.0, y: p.bed_y - 1.0, z: p.height - 0.5, round: p.shape == BedShape::Round };
+        let cur = DMat3::from_cols_array(&self.print.placement.rot);
+        match fit::find(&v, cur, self.print.placement.turn, vol, true) {
+            Fit::Already => self.say("3D-Druck: das Teil passt bereits in den Bauraum.", MsgKind::Info),
+            Fit::Rotate { rot, turn } => {
+                self.print.placement.rot = rot.to_cols_array();
+                self.print.placement.turn = turn;
+                self.print.placement.center = None;
+                let how = if rot == cur { format!("um {}° gedreht", fmt_num(turn, 0)) } else { "auf eine andere Seite gelegt".to_string() };
+                self.say(format!("3D-Druck: das Teil wurde {} und passt jetzt.", how), MsgKind::Success);
+            }
+            Fit::Scale { rot, turn, scale } => {
+                self.print.placement.rot = rot.to_cols_array();
+                self.print.placement.turn = turn;
+                self.print.placement.center = None;
+                self.print.placement.scale = k * scale;
+                self.say(format!("3D-Druck: passt in keiner Lage in voller Größe – auf {} % verkleinert.", fmt_num(k * scale * 100.0, 1).replace('.', ",")), MsgKind::Warning);
+            }
+            Fit::None => {}
+        }
+        self.fit_pending = true;
+    }
+
+    pub(super) fn placed_mesh(&self) -> Option<Mesh> {
+        let bed = self.print.settings.printer.bed_size();
+        if let Some(c) = &self.print.calib_item {
+            return Some(c.placement.apply(&c.mesh, bed));
+        }
         let part = self.print.part.as_ref()?;
-        Some(self.print.placement.apply(&part.mesh, self.print.settings.printer.bed_size()))
+        let mut m = self.print.placement.apply(&part.mesh, bed);
+        for it in &self.print.plate {
+            m.append(&it.placement.apply(&it.mesh, bed));
+        }
+        Some(m)
     }
 
     pub fn print_slice(&mut self) {
@@ -1202,6 +1478,12 @@ impl App {
             {
                 self.pcb_open();
             }
+            if large(ui, Icon::Mold, "Formenbau", free, self.mould.open)
+                .on_hover_text("Formenbau: Schwindung, Formschräge und Hinterschnitte, Trennfläche, Kern und Kavität, Anguss und Kühlung")
+                .clicked()
+            {
+                self.mould_open();
+            }
         });
     }
 
@@ -1214,12 +1496,13 @@ impl App {
         self.print_cancel();
         self.print.open = false;
         self.print.lay_flat_pick = false;
+        self.print.paint_tool = None;
         self.tab = Tab::Tools;
     }
 
     pub fn print_ribbon(&mut self, ui: &mut egui::Ui) {
         let busy = self.print.busy();
-        let has_part = !self.displayed().topo.polys.is_empty();
+        let has_part = !self.displayed().topo.polys.is_empty() || self.print.calib_item.is_some();
         // ---- Drucker
         let pname = self.print.settings.printer.name();
         let fname = self.print.settings.filament.name.clone();
@@ -1360,6 +1643,21 @@ impl App {
                     }
                 });
             });
+            let n = self.print.plate.len();
+            stack(ui, |ui| {
+                if small(ui, Icon::PrArrange, "Teil hinzufügen", !busy && !self.print.preview, false).on_hover_text("Weitere Teile (SolidWork-Teil oder STL) mit auf dieses Druckbett legen").clicked() {
+                    self.print_plate_add();
+                }
+                if small(ui, Icon::PrCenter, "Alle anordnen", can, false).on_hover_text("Alle Teile auf dem Druckbett nebeneinander verteilen").clicked() {
+                    self.print_arrange();
+                }
+                let label = if n == 0 { "Keine weiteren Teile".to_string() } else { format!("{} weitere entfernen", n) };
+                if small(ui, Icon::Undo, &label, n > 0 && !busy && !self.print.preview, false).on_hover_text(self.print.plate.iter().map(|i| i.name.clone()).collect::<Vec<_>>().join(", ")).clicked() {
+                    self.print.plate.clear();
+                    self.print.placement.center = None;
+                    self.print.scene = None;
+                }
+            });
         });
 
         // ---- Stützen
@@ -1400,6 +1698,67 @@ impl App {
                     self.print_auto_support();
                 }
             });
+            stack(ui, |ui| {
+                let can = has_part && !busy && !self.print.preview;
+                for (kind, icon, tip) in [
+                    (PaintKind::Support, Icon::PrSupport, "Über das Teil malen: hier kommen Stützen hin – auch wenn Stützen aus sind"),
+                    (PaintKind::Block, Icon::Undo, "Über das Teil malen: hier nie Stützen"),
+                    (PaintKind::Seam, Icon::PrRotate, "Auf die Außenwand malen: die Naht (Schichtwechsel) kommt hierhin"),
+                ] {
+                    let on = self.print.paint_tool == Some(kind);
+                    if small(ui, icon, kind.name(), can, on).on_hover_text(tip).clicked() {
+                        self.print.paint_tool = if on { None } else { Some(kind) };
+                        self.print.lay_flat_pick = false;
+                    }
+                }
+            });
+            stack(ui, |ui| {
+                let n = self.print.settings.process.paint.len();
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new("Pinsel").size(12.5).color(TEXT));
+                    ui.add(egui::DragValue::new(&mut self.print.paint_radius).range(0.5..=30.0).speed(0.1).suffix(" mm"));
+                });
+                if small(ui, Icon::Undo, "Letzten Strich weg", n > 0 && !busy, false).clicked() {
+                    self.print_paint_undo();
+                }
+                if small(ui, Icon::Undo, &format!("Bemalung löschen ({})", n), n > 0 && !busy, false).clicked() {
+                    self.print.settings.process.paint.clear();
+                    self.print.paint_tool = None;
+                }
+            });
+        });
+
+        // ---- Kalibrieren
+        let calib = self.print.settings.calibration.clone();
+        let kr = group(ui, "Kalibrieren", |ui| {
+            let r = large(ui, Icon::PrProcess, "Kalibrier-\ndruck", !busy, calib.is_some()).on_hover_text("Temperaturturm, Flussturm oder Retraktionstest – das Ergebnis landet im Filamentprofil");
+            if let Some(c) = &calib {
+                stack(ui, |ui| {
+                    let mut pick = self.print.calib_pick.min(c.bands as usize - 1);
+                    egui::ComboBox::from_id_salt("calib_band").width(130.0).selected_text(format!("Band {}: {}", pick + 1, c.label(pick))).show_ui(ui, |ui| {
+                        for b in 0..c.bands as usize {
+                            ui.selectable_value(&mut pick, b, format!("Band {} (von unten): {}", b + 1, c.label(b)));
+                        }
+                    });
+                    self.print.calib_pick = pick;
+                    if small(ui, Icon::PrFilament, "Ins Profil übernehmen", !busy, false).on_hover_text(c.kind.look_for()).clicked() {
+                        self.print_calibrate_apply();
+                    }
+                    if small(ui, Icon::Undo, "Kalibrierung beenden", !busy, false).clicked() {
+                        self.print_calibrate_end();
+                    }
+                });
+            }
+            r
+        });
+        drop_menu(ui, "pr_calib", &kr, |ui| {
+            ui.set_min_width(280.0);
+            for k in CalibKind::ALL {
+                if menu_row(ui, Some(Icon::PrProcess), k.name(), k.what(), true, calib.as_ref().is_some_and(|c| c.kind == k)).clicked() {
+                    self.print_calibrate(k);
+                }
+            }
         });
 
         // ---- Slicen
@@ -2249,6 +2608,7 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
             &serde_json::to_string(&self.print.placement).unwrap_or_default(),
             &self.print.part.as_ref().map(|x| x.gen).unwrap_or(0).to_string(),
             &format!("{}{}{}", ready_id, preview, self.print.show_ghost),
+            &self.print_plate_key(),
         ]);
         if let Some((k, sc, pf)) = &self.print.scene {
             if *k == key {
@@ -2351,7 +2711,19 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
         let part_from = sc.solid.len() / 9;
         // the part: always when preparing, see-through on request in the preview
         if !preview || self.print.show_ghost {
-            if let Some(part) = &self.print.part {
+            if let Some(ci) = &self.print.calib_item {
+                let col = rgbf(s.filament.color);
+                for (m, t) in ci.placement.transforms(&ci.mesh, (bx, by)) {
+                    let nm = m.inverse().transpose();
+                    for tr in ci.shade.iter() {
+                        for (pos, n) in tr {
+                            let pp = w(m * *pos + t);
+                            let nn = smesh::printer_to_world((nm * *n).normalize_or_zero());
+                            sc.solid.extend_from_slice(&[pp[0], pp[1], pp[2], nn.x as f32, nn.y as f32, nn.z as f32, col[0], col[1], col[2]]);
+                        }
+                    }
+                }
+            } else if let Some(part) = &self.print.part {
                 let ts = self.print.placement.transforms(&part.mesh, (bx, by));
                 let inside = self.placed_mesh().map(|m| {
                     let (lo, hi) = m.bbox();
@@ -2365,6 +2737,18 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
                             let pp = w(m * *pos + t);
                             let nn = smesh::printer_to_world((nm * *n).normalize_or_zero());
                             sc.solid.extend_from_slice(&[pp[0], pp[1], pp[2], nn.x as f32, nn.y as f32, nn.z as f32, col[0], col[1], col[2]]);
+                        }
+                    }
+                }
+                for it in &self.print.plate {
+                    for (m, t) in it.placement.transforms(&it.mesh, (bx, by)) {
+                        let nm = m.inverse().transpose();
+                        for tr in it.shade.iter() {
+                            for (pos, n) in tr {
+                                let pp = w(m * *pos + t);
+                                let nn = smesh::printer_to_world((nm * *n).normalize_or_zero());
+                                sc.solid.extend_from_slice(&[pp[0], pp[1], pp[2], nn.x as f32, nn.y as f32, nn.z as f32, col[0], col[1], col[2]]);
+                            }
                         }
                     }
                 }
@@ -2433,6 +2817,7 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
         self.viewport_size = (rect.width().max(1.0), rect.height().max(1.0));
         let size = self.viewport_size;
         self.print_sync_part();
+        self.print_tips_card(ui, rect);
         let (bx, by) = self.print.settings.printer.bed_size();
         let bh = self.print.settings.printer.height;
         let mut bb = crate::kernel::math::BBox::default();
@@ -2504,7 +2889,27 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
             let (o, d) = (smesh::world_to_printer(o), smesh::world_to_printer(d));
             (d.z.abs() > 1e-9).then(|| o + d * (-o.z / d.z))
         };
-        if self.print.lay_flat_pick {
+        // marks belong to the placement they were painted at
+        if !self.print.settings.process.paint.is_empty() && self.print.paint_place != self.print_place_key() {
+            self.print.settings.process.paint.clear();
+            self.say("3D-Druck: Teil bewegt – die Bemalung wurde entfernt.", MsgKind::Info);
+        }
+        if let (Some(kind), false) = (self.print.paint_tool, preview || busy) {
+            if pointer.primary_down() && resp.hovered() {
+                if let Some((_, at)) = hit {
+                    let r = self.print.paint_radius;
+                    let near = self.print.settings.process.paint.last().is_some_and(|m| m.kind == kind && (DVec3::from_array(m.at) - at).length() < r * 0.6);
+                    if !near {
+                        self.print.settings.process.paint.push(PaintMark { kind, at: at.to_array(), r });
+                        self.print.paint_place = self.print_place_key();
+                        if kind == PaintKind::Support && !self.print.settings.process.support {
+                            // painted support needs the support settings, not the automatic ones
+                            self.print.settings.process.support_build_plate_only = false;
+                        }
+                    }
+                }
+            }
+        } else if self.print.lay_flat_pick {
             if resp.clicked() {
                 if let Some((n, _)) = hit {
                     let un = DMat3::from_rotation_z(-self.print.placement.turn.to_radians()) * n;
@@ -2632,7 +3037,25 @@ schließen", true, false).on_hover_text("Zurück zu Werkzeuge").clicked() {
                 painter.rect_filled(Rect::from_min_size(sp + vec2(-9.0, -26.0), vec2(18.0, 12.0)), 2.0, Color32::from_rgb(90, 96, 104));
             }
         }
-        if self.print.lay_flat_pick {
+        if !preview {
+            for m in &self.print.settings.process.paint {
+                let c = DVec3::from_array(m.at);
+                if let (Some(a), Some(b)) = (to_screen(w(c)), to_screen(w(c + DVec3::new(m.r, 0.0, 0.0)))) {
+                    let col = match m.kind {
+                        PaintKind::Support => Color32::from_rgba_unmultiplied(30, 140, 60, 120),
+                        PaintKind::Block => Color32::from_rgba_unmultiplied(200, 40, 30, 120),
+                        PaintKind::Seam => Color32::from_rgba_unmultiplied(30, 100, 210, 150),
+                    };
+                    painter.circle_filled(a, a.distance(b).max(2.0), col);
+                }
+            }
+        }
+        if let (Some(kind), false) = (self.print.paint_tool, preview) {
+            painter.text(rect.center_top() + vec2(0.0, 14.0), Align2::CENTER_TOP, format!("{}: mit gedrückter Maustaste über das Teil malen · Drehen mit Alt + Ziehen", kind.name()), FontId::proportional(14.0), Color32::from_rgb(20, 90, 170));
+            if self.print.hover_part {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+        } else if self.print.lay_flat_pick {
             painter.text(rect.center_top() + vec2(0.0, 14.0), Align2::CENTER_TOP, "Fläche anklicken, die auf dem Druckbett liegen soll", FontId::proportional(14.0), Color32::from_rgb(20, 90, 170));
             if self.print.hover_part {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

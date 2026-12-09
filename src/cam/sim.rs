@@ -99,8 +99,7 @@ fn move_time(len: f64, mm_per_min: f64) -> f64 {
 
 pub fn simulate(job: &Job, s: &Setup, program: &Program, prog: &Progress) -> Result<SimOut, String> {
     let size = job.stock_size();
-    let cell = Field::cell_for(size.x, size.y);
-    let mut f = Field::new(job.stock_lo.x, job.stock_lo.y, job.stock_hi.x, job.stock_hi.y, job.stock_lo.z, job.stock_hi.z, cell);
+    let mut f = super::stock_field(job, s);
     let part = part_height(job, &f, 0.01);
     let mc = &s.machine;
     let m = s.material();

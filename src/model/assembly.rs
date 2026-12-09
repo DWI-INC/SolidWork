@@ -227,11 +227,17 @@ pub struct AssemblyData {
     /// Wires between library parts and the pin programs of their boards.
     #[serde(default, skip_serializing_if = "crate::pcb::circuit::Wiring::is_empty")]
     pub wiring: crate::pcb::circuit::Wiring,
+    /// Mechanism: connections, motors, analyses, measures and results.
+    #[serde(default, skip_serializing_if = "super::mechanism::Mechanism::is_empty")]
+    pub mechanism: super::mechanism::Mechanism,
+    /// Weld seams between the components (Schweißen).
+    #[serde(default, skip_serializing_if = "super::weld::WeldSet::is_empty")]
+    pub welds: super::weld::WeldSet,
 }
 
 impl AssemblyData {
     pub fn new(name: &str) -> AssemblyData {
-        AssemblyData { name: name.into(), skeleton: skeleton(name), parts: vec![], components: vec![], next_id: FIRST_COMPONENT_ID, wiring: Default::default() }
+        AssemblyData { name: name.into(), skeleton: skeleton(name), parts: vec![], components: vec![], next_id: FIRST_COMPONENT_ID, wiring: Default::default(), mechanism: Default::default(), welds: Default::default() }
     }
     pub fn part(&self, name: &str) -> Option<&PartEntry> {
         self.parts.iter().find(|p| p.data.name == name)
@@ -939,6 +945,15 @@ fn asm_messages(asm: &AssemblyData, comps: &[Component], res: &AsmResult) -> Vec
 
 /// Regenerates every part, solves the placements in order and builds the merged display.
 pub fn regen(asm: &AssemblyData, cache: &mut PartCache, opts: &RegenOpts) -> AsmResult {
+    regen_with(asm, cache, opts, &|_, _, _| HashMap::new())
+}
+
+/// Geometry shown for a component instead of its part's (keyed by component id).
+pub type PartOverrides = HashMap<u64, Arc<RegenResult>>;
+
+/// `regen` where `overrides` may replace components' geometry once the placements are solved
+/// (weld edge preparations cut into the parts).
+pub fn regen_with(asm: &AssemblyData, cache: &mut PartCache, opts: &RegenOpts, overrides: &dyn Fn(&[Component], &HashMap<String, Arc<RegenResult>>, &HashMap<u64, Placement>) -> PartOverrides) -> AsmResult {
     let t0 = std::time::Instant::now();
     let mut res = AsmResult::default();
     for p in &asm.parts {
@@ -950,7 +965,12 @@ pub fn regen(asm: &AssemblyData, cache: &mut PartCache, opts: &RegenOpts) -> Asm
         if c.suppressed {
             continue;
         }
-        let (pl, st, signs) = place_component(c, &comps, &res.parts, &res.skeleton, &res.placements);
+        // moving bodies of the mechanism are placed by it, not by their constraints
+        let (pl, st, signs) = if asm.mechanism.drives(c.id) {
+            (c.placement, PlaceStatus::Full, c.constraints.iter().map(|k| k.sign).collect())
+        } else {
+            place_component(c, &comps, &res.parts, &res.skeleton, &res.placements)
+        };
         res.signs.insert(c.id, signs);
         res.placements.insert(c.id, pl);
         res.status.insert(c.id, st);
@@ -977,6 +997,7 @@ pub fn regen(asm: &AssemblyData, cache: &mut PartCache, opts: &RegenOpts) -> Asm
         res.shown.insert(c.id, pl.moved(off));
     }
     res.messages = asm_messages(asm, &comps, &res);
+    let over = overrides(&comps, &res.parts, &res.placements);
     // merged display
     let d = &mut res.display;
     d.planes = res.skeleton.planes.clone();
@@ -984,7 +1005,7 @@ pub fn regen(asm: &AssemblyData, cache: &mut PartCache, opts: &RegenOpts) -> Asm
     let mut polys: Vec<CPolygon> = vec![];
     let mut topology = Topology::default();
     for c in comps.iter().filter(|c| !c.suppressed) {
-        let (Some(part), Some(pl)) = (res.parts.get(&c.part), res.shown.get(&c.id)) else { continue };
+        let (Some(part), Some(pl)) = (over.get(&c.id).or(res.parts.get(&c.part)), res.shown.get(&c.id)) else { continue };
         res.bodies.push(c.id);
         res.body_colors.push(asm.color_of(&c.part));
         if c.hidden {

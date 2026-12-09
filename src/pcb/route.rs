@@ -55,7 +55,37 @@ fn collides(b: &Board, segs: &[Track], skip: &[usize]) -> bool {
 /// track is moved sideways (its neighbours stretch along so it stays connected); pads and
 /// vias never move. Returns how many tracks moved, or an error when the shove would create
 /// new clearance problems (then nothing changes).
+/// Push-and-shove: tracks of other nets in the way are pushed aside; tracks they then run
+/// into are pushed in turn (up to five rounds). Nothing changes when it cannot be done
+/// without new clearance errors.
 pub fn shove(b: &mut Board, new: &[Track]) -> Result<usize, String> {
+    let orig = b.tracks.clone();
+    let mut pending = new.to_vec();
+    let mut total = 0;
+    for _ in 0..5 {
+        match shove_pass(b, &pending) {
+            Ok((n, affected)) => {
+                total += n;
+                if !collides(b, &affected, &[]) && !collides(b, new, &[]) {
+                    return Ok(total);
+                }
+                if affected.is_empty() {
+                    break;
+                }
+                pending = affected;
+            }
+            Err(e) => {
+                b.tracks = orig;
+                return Err(e);
+            }
+        }
+    }
+    b.tracks = orig;
+    Err("Geschobene Leiterbahnen würden neue Abstandsfehler erzeugen".into())
+}
+
+/// One round: pushes what `new` runs into; returns how many tracks moved and the moved ones.
+fn shove_pass(b: &mut Board, new: &[Track]) -> Result<(usize, Vec<Track>), String> {
     let orig = b.tracks.clone();
     let mut moved: Vec<usize> = vec![];
     for t in new {
@@ -152,11 +182,7 @@ pub fn shove(b: &mut Board, new: &[Track]) -> Result<usize, String> {
         }
     }
     let affected: Vec<Track> = b.tracks.iter().enumerate().filter(|(i, x)| moved.contains(i) || orig.get(*i).is_some_and(|o| o != *x)).map(|(_, x)| x.clone()).collect();
-    if collides(b, &affected, &[]) || collides(b, new, &[]) {
-        b.tracks = orig;
-        return Err("Geschobene Leiterbahnen würden neue Abstandsfehler erzeugen".into());
-    }
-    Ok(moved.len())
+    Ok((moved.len(), affected))
 }
 
 /// Replaces the straight piece a–b by a centred meander of `waves` full waves: each half

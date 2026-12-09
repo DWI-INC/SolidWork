@@ -518,6 +518,28 @@ pub fn draw_symbol_pub(pa: &egui::Painter, cam: &Cam2, r: Rect, d: &Symbol) {
     draw_symbol(pa, cam, r, d, 1, &|q| q, &|a| a, SYM, SYM_FILL, 1.0);
 }
 
+/// What the Tipps card says while a drawing tool is active (None for plain selecting).
+pub fn pcb_tool_hint(tool: &PTool, routing: bool) -> Option<&'static str> {
+    Some(match tool {
+        PTool::Select => return None,
+        PTool::Place(_) => "Bauteil platzieren: klicken setzt es ab, R dreht, X spiegelt, Esc beendet.",
+        PTool::Wire => "Draht ziehen: an einem Pin beginnen, jeder Klick setzt einen Knick, am Ziel-Pin enden. Esc bricht ab.",
+        PTool::Label(_) => "Netzlabel setzen: gleiche Namen verbinden Drähte auch ohne Linie.",
+        PTool::Power(_) => "Versorgungssymbol setzen: alle Symbole gleichen Namens (z. B. GND) sind ein Netz.",
+        PTool::NoConnect => "Nicht-verbunden-Marke: auf Pins setzen, die absichtlich frei bleiben – dann meldet der ERC sie nicht.",
+        PTool::Route if routing => "Leiterbahn verlegen: Klick setzt einen Knick, V setzt ein Via, / wechselt die Knickrichtung, Esc beendet.",
+        PTool::Route => "Leiterbahn: auf einem Pad mit offener Verbindung (dünne Linie) beginnen.",
+        PTool::Via => "Via setzen: verbindet Ober- und Unterseite. Nicht in Pads oder zu nah an andere Bahnen.",
+        PTool::Zone => "Zone zeichnen: Eckpunkte klicken, Doppelklick schließt. B füllt die Zonen.",
+        PTool::Sheet => "Unterblatt aufziehen: Rechteck für einen Teil des Schaltplans.",
+        PTool::SheetPin => "Blattpin setzen: verbindet ein Netz im Unterblatt mit dem Hauptplan.",
+        PTool::Bus => "Bus zeichnen: eine Linie für viele Signale (z. B. D[0..7]).",
+        PTool::BusEntry => "Buseintrag: verbindet einen Draht mit dem Bus.",
+        PTool::DiffPair => "Differenzielles Paar: beide Bahnen parallel verlegen, gleich lang halten.",
+        PTool::Tune => "Länge abgleichen: Mäander auf einer Bahn, bis die Ziel-Länge erreicht ist.",
+    })
+}
+
 // ------------------------------------------------------------------ the application
 
 impl App {
@@ -991,6 +1013,19 @@ impl App {
         }
     }
 
+    /// One ZIP with everything for ordering: Gerber, drill, job file, BOM, pick-and-place.
+    pub fn pcb_export_order(&mut self) {
+        let name = self.pcb_base_name();
+        let Some(path) = rfd::FileDialog::new().set_title("Bestellpaket speichern").set_directory(self.pcb.dir.clone().unwrap_or_else(|| self.work_dir())).set_file_name(format!("{}-Bestellpaket.zip", name)).add_filter("ZIP", &["zip"]).save_file() else { return };
+        let (files, warn) = crate::pcb::fab::order_package(&self.pcb.project, &name);
+        let entries: Vec<(&str, Vec<u8>)> = files.iter().map(|(n, t)| (n.as_str(), t.as_bytes().to_vec())).collect();
+        match std::fs::write(&path, super::export::zip_stored(&entries)) {
+            Ok(()) if warn.is_empty() => self.say(format!("Bestellpaket mit {} Dateien gespeichert: {} – bereit zum Hochladen beim Hersteller.", files.len(), path.display()), MsgKind::Success),
+            Ok(()) => self.say(format!("Bestellpaket gespeichert ({}), aber: {}", path.display(), warn.join(" ")), MsgKind::Warning),
+            Err(e) => self.say(format!("Bestellpaket konnte nicht gespeichert werden: {}", e), MsgKind::Error),
+        }
+    }
+
     /// Pick-and-place data (.pos per side and CSV) into a folder.
     pub fn pcb_export_pnp(&mut self) {
         let Some(dir) = rfd::FileDialog::new().set_title("Ordner für die Bestückungsdaten").set_directory(self.pcb.dir.clone().unwrap_or_else(|| self.work_dir())).pick_folder() else { return };
@@ -1025,6 +1060,51 @@ impl App {
             Ok(()) => self.say(format!("Stückliste gespeichert: {}", path.display()), MsgKind::Success),
             Err(e) => self.say(format!("Stückliste konnte nicht gespeichert werden: {}", e), MsgKind::Error),
         }
+    }
+
+    /// A printable case and lid for the board: saved as two parts next to the project, the
+    /// case is opened (from there: Werkzeuge ▸ Slicer).
+    pub fn pcb_make_case(&mut self) {
+        let name = self.pcb_base_name();
+        let up = name.to_uppercase().replace(' ', "_");
+        let (base, lid, rep) = match crate::pcb::enclosure::build(&self.pcb.project, &format!("{}_GEHAEUSE", up), &Default::default()) {
+            Ok(x) => x,
+            Err(e) => {
+                self.say(format!("Gehäuse: {}", e), MsgKind::Error);
+                return;
+            }
+        };
+        for (m, what) in [(&base, "Gehäuse"), (&lid, "Deckel")] {
+            let r = crate::model::regen::run(m);
+            if let Some(e) = r.errors.values().next() {
+                self.say(format!("{}: {}", what, e), MsgKind::Error);
+                return;
+            }
+        }
+        let dir = self.pcb.dir.clone().unwrap_or_else(|| self.work_dir());
+        let base_p = dir.join(format!("{}-Gehaeuse.pfprt", name));
+        let lid_p = dir.join(format!("{}-Deckel.pfprt", name));
+        for (m, path) in [(&base, &base_p), (&lid, &lid_p)] {
+            if let Err(e) = serde_json::to_string_pretty(m).map_err(|e| e.to_string()).and_then(|s| std::fs::write(path, s).map_err(|e| e.to_string())) {
+                self.say(format!("Gehäuse konnte nicht gespeichert werden: {}", e), MsgKind::Error);
+                return;
+            }
+        }
+        let mut msg = format!(
+            "Gehäuse {} × {} × {} mm mit {} und {} erzeugt, Deckel in {}. Zum Drucken: Werkzeuge ▸ Slicer.",
+            fmt_num(rep.outer[0], 0),
+            fmt_num(rep.outer[2], 0),
+            fmt_num(rep.outer[1], 0),
+            if rep.posts == 1 { "1 Schraubdom".to_string() } else { format!("{} Schraubdomen", rep.posts) },
+            if rep.openings.len() == 1 { "1 Öffnung".to_string() } else { format!("{} Öffnungen", rep.openings.len()) },
+            lid_p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+        );
+        if !rep.inside.is_empty() {
+            msg.push_str(&format!(" Keine Öffnung für {} – zu weit vom Rand.", rep.inside.join(", ")));
+        }
+        self.pcb_close();
+        self.load(base_p);
+        self.say(msg, MsgKind::Success);
     }
 
     /// The board as a SolidWork assembly (laminate, copper, components).
@@ -1173,6 +1253,12 @@ impl App {
             }
             if large(ui, Icon::Pcb3d, if self.in_asm() { "In Baugruppe\neinbauen" } else { "3D-\nModell" }, !self.pcb.project.board.outline.is_empty(), false).on_hover_text("Leiterplatte mit Bauteilen als SolidWork-Baugruppe – für Gehäuse und Baugruppen").clicked() {
                 self.pcb_make_3d();
+            }
+            if large(ui, Icon::Shell, "Gehäuse", !self.pcb.project.board.outline.is_empty() && !self.in_asm(), false).on_hover_text("Druckbares Gehäuse mit Deckel: Schraubdome unter den Befestigungslöchern, Öffnungen für USB, Klinke, DC … – danach direkt in den Slicer").clicked() {
+                self.pcb_make_case();
+            }
+            if large(ui, Icon::PcbGerber, "Bestell-\npaket", !self.pcb.project.board.outline.is_empty(), false).on_hover_text("Ein ZIP mit Gerber, Bohrdaten, Job-Datei, Stückliste und Bestückungsdaten – direkt beim Leiterplattenhersteller hochladen").clicked() {
+                self.pcb_export_order();
             }
             stack(ui, |ui| {
                 if small(ui, Icon::PcbBom, "Stückliste", true, false).on_hover_text("Stückliste (CSV), nach Wert und Footprint gruppiert").clicked() {
@@ -1700,6 +1786,14 @@ impl App {
         super::ui::graphics_background(ui.painter(), rect);
         let painter = ui.painter().with_clip_rect(rect);
         let sch = self.pcb.view == PcbView::Schematic;
+        {
+            let unrouted = if sch { 0 } else { self.pcb.ratsnest().len() };
+            let tool = pcb_tool_hint(&self.pcb.tool, self.pcb.route.is_some());
+            let st = super::tipps_rules::PcbState { board_view: !sch, tool, erc: self.pcb.erc.as_deref(), drc: self.pcb.drc.as_deref(), unrouted };
+            let tips = super::tipps_rules::pcb(&self.pcb.project, &st);
+            // above the cursor read-out in the bottom left corner
+            super::tipps::card(ui, rect, "pcb", &tips, 22.0);
+        }
         // fit on demand (also the graphics toolbar's "Neu einpassen")
         if self.pcb.fit || self.fit_pending || (!sch && !self.pcb.brd_cam.init) || (sch && !self.pcb.sch_cam.init) {
             if sch {

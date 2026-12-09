@@ -945,3 +945,27 @@ fn laminate_with_many_holes_has_no_stray_edges() {
     }
     assert_eq!(stray, 0, "Kanten zwischen den Bohrungen");
 }
+
+#[test]
+fn shove_cascades_through_a_row_of_tracks() {
+    let mut b = Board::default();
+    b.rect_outline(0.0, 0.0, 40.0, 30.0);
+    // three parallel free tracks of different nets, each 0.5 mm apart (clearance 0.2 + width 0.25)
+    for (k, n) in ["A", "B", "C"].iter().enumerate() {
+        let y = 10.0 - k as f64 * 0.5;
+        b.tracks.push(Track { a: p(10.0, y), b: p(30.0, y), width: 0.25, layer: F_CU, net: (*n).into() });
+    }
+    let new = vec![Track { a: p(12.0, 10.3), b: p(28.0, 10.3), width: 0.25, layer: F_CU, net: "Y".into() }];
+    let n = freo::pcb::route::shove(&mut b, &new).expect("cascade");
+    assert!(n >= 2, "{}", n);
+    let all: Vec<Track> = b.tracks.iter().cloned().chain(new.iter().cloned()).collect();
+    for i in 0..all.len() {
+        for j in 0..i {
+            if all[i].net == all[j].net {
+                continue;
+            }
+            let g = freo::pcb::geom::Hull::capsule(all[i].a, all[i].b, 0.125).gap(&freo::pcb::geom::Hull::capsule(all[j].a, all[j].b, 0.125));
+            assert!(g >= b.rules.clearance_between(&all[i].net, &all[j].net) - 1e-6, "{} {} {}", all[i].net, all[j].net, g);
+        }
+    }
+}

@@ -1097,6 +1097,8 @@ pub enum FeatureKind {
     Surface(SurfaceDef),
     Body(BodyDef),
     Flex(FlexDef),
+    /// Blech: sheet metal features (see `model::sheet`)
+    Sheet(super::sheet::SheetDef),
 }
 
 impl FeatureKind {
@@ -1323,6 +1325,7 @@ impl FeatureKind {
                 _ => "Boolesche Operation",
             },
             FeatureKind::Flex(d) => d.op.name(),
+            FeatureKind::Sheet(d) => d.op.name(),
         }
     }
 
@@ -1388,6 +1391,7 @@ impl FeatureKind {
                 FlexOp::Mirror => "Flex-Spiegeln ",
                 FlexOp::Pattern => "Flex-Muster ",
             },
+            FeatureKind::Sheet(d) => d.op.prefix(),
         }
     }
 
@@ -1418,6 +1422,7 @@ impl FeatureKind {
             FeatureKind::Surface(_) => "◇",
             FeatureKind::Body(_) => "■",
             FeatureKind::Flex(_) => "⇲",
+            FeatureKind::Sheet(_) => "⌐",
         }
     }
 
@@ -1551,6 +1556,12 @@ impl FeatureKind {
             FeatureKind::Body(d) => {
                 plane(&d.plane, &mut out);
                 out.extend([d.target, d.tool].into_iter().filter(|b| *b != 0));
+            }
+            FeatureKind::Sheet(d) => {
+                if let super::sheet::SheetOp::Wall(w) = &d.op {
+                    plane(&w.plane, &mut out);
+                    out.extend(w.sketch_ref);
+                }
             }
             _ => {}
         }

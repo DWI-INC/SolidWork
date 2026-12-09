@@ -48,6 +48,8 @@ pub struct CncUi {
     pub setup: Setup,
     /// orientation of the part on the machine (applied to the model, Z up)
     pub rot: [f64; 9],
+    /// 1 = first setup, 2 = turned over for the back
+    pub side: u8,
     pub user_machines: Vec<Machine>,
     pub job: Option<CamJob>,
     pub out: Option<Arc<Output>>,
@@ -86,6 +88,7 @@ impl Default for CncUi {
             cam_init: false,
             setup: Setup::default(),
             rot: DMat3::IDENTITY.to_cols_array(),
+            side: 1,
             user_machines: vec![],
             job: None,
             out: None,
@@ -372,6 +375,46 @@ impl App {
         self.cnc.scene = None;
     }
 
+    /// What fits on `m`: its travels less the stock allowance around the part.
+    fn cnc_volume(&self, m: &Machine) -> crate::slicer::fit::Volume {
+        let s = &self.cnc.setup;
+        crate::slicer::fit::Volume { x: m.x - 2.0 * s.margin_xy, y: m.y - 2.0 * s.margin_xy, z: m.clearance - s.margin_top - s.margin_bottom, round: false }
+    }
+
+    /// The smallest machine (own ones first, then the library) that takes a stock of `size`
+    /// and can cut the material.
+    pub fn cnc_bigger_machine(&self, size: DVec3) -> Option<Machine> {
+        let needs_mill = self.cnc.setup.material().needs_mill;
+        self.cnc
+            .user_machines
+            .iter()
+            .cloned()
+            .chain(machines::all_machines())
+            .filter(|m| size.x <= m.x + 1e-6 && size.y <= m.y + 1e-6 && size.z <= m.clearance + 1e-6)
+            .filter(|m| !needs_mill || m.kind == MachineKind::Mill)
+            .min_by(|a, b| (a.x * a.y).partial_cmp(&(b.x * b.y)).unwrap())
+    }
+
+    /// Turns the part on the table so that its stock fits the machine.
+    pub fn cnc_fit(&mut self) {
+        use crate::slicer::fit::{self, Fit};
+        self.cnc_sync_part();
+        let Some((_, part)) = self.cnc.part.clone() else { return };
+        let vol = self.cnc_volume(&self.cnc.setup.machine);
+        let cur = DMat3::from_cols_array(&self.cnc.rot);
+        match fit::find(&part.v, cur, 0.0, vol, false) {
+            Fit::Already => self.say("CNC: das Rohteil passt bereits auf die Maschine.", MsgKind::Info),
+            Fit::Rotate { rot, turn } => {
+                self.cnc.rot = (DMat3::from_rotation_z(turn.to_radians()) * rot).to_cols_array();
+                self.fit_pending = true;
+                self.say("CNC: das Teil wurde so gedreht, dass das Rohteil auf die Maschine passt. Neu berechnen.", MsgKind::Success);
+            }
+            Fit::Scale { .. } | Fit::None => {
+                self.say("CNC: das Teil passt in keiner Lage auf diese Maschine – eine größere Maschine wählen oder das Teil teilen.", MsgKind::Warning);
+            }
+        }
+    }
+
     /// The part as it is clamped: the model turned by the chosen orientation.
     fn cnc_model(&self) -> Option<Mesh> {
         let (_, m) = self.cnc.part.as_ref()?;
@@ -380,7 +423,45 @@ impl App {
 
     fn cnc_key(&self) -> u64 {
         let s = serde_json::to_string(&self.cnc.setup).unwrap_or_default();
-        hash_of(&[&s, &format!("{:?}", self.cnc.rot), &self.cnc_part_gen().to_string()])
+        hash_of(&[&s, &format!("{:?}{}", self.cnc.rot, self.cnc.side), &self.cnc_part_gen().to_string()])
+    }
+
+    /// Second setup: the part turned over about X, the stock as the first setup left it.
+    pub fn cnc_flip(&mut self) {
+        let Some(o) = self.cnc.out.clone().filter(|_| self.cnc_fresh()) else {
+            self.say("CNC: erst Aufspannung 1 berechnen, dann wenden.", MsgKind::Warning);
+            return;
+        };
+        let carry = cam::Carry::flipped(&o);
+        let share = carry.share();
+        self.cnc.rot = (DMat3::from_rotation_x(std::f64::consts::PI) * DMat3::from_cols_array(&self.cnc.rot)).to_cols_array();
+        let s = &mut self.cnc.setup;
+        std::mem::swap(&mut s.margin_top, &mut s.margin_bottom);
+        s.carry = Some(Arc::new(carry));
+        self.cnc.side = 2;
+        self.cnc.out = None;
+        self.cnc.scene = None;
+        self.cnc.pb = None;
+        self.cnc.heights = None;
+        self.say(
+            format!("CNC: Aufspannung 2 – Teil gewendet, Rückseite oben. {} % der Fläche hat Aufspannung 1 schon bis aufs Teil freigefräst – dort bleibt nur die Haut, darunter wird nicht mehr geschruppt. Rohteil plan auf Parallelunterlagen spannen und Nullpunkt neu antasten, dann berechnen.", (share * 100.0).round()),
+            MsgKind::Info,
+        );
+    }
+
+    pub fn cnc_side_one(&mut self) {
+        if self.cnc.side != 2 {
+            return;
+        }
+        self.cnc.rot = (DMat3::from_rotation_x(std::f64::consts::PI) * DMat3::from_cols_array(&self.cnc.rot)).to_cols_array();
+        let s = &mut self.cnc.setup;
+        std::mem::swap(&mut s.margin_top, &mut s.margin_bottom);
+        s.carry = None;
+        self.cnc.side = 1;
+        self.cnc.out = None;
+        self.cnc.scene = None;
+        self.cnc.pb = None;
+        self.cnc.heights = None;
     }
 
     pub fn cnc_fresh(&self) -> bool {
@@ -551,7 +632,8 @@ impl App {
         }
         let f0 = &o.sim.field;
         if self.cnc.pb.is_none() || t < self.cnc.pb_t {
-            let mut f = Field::new(f0.x0, f0.y0, f0.x0 + f0.cell * f0.nx as f64, f0.y0 + f0.cell * f0.ny as f64, f0.floor, f0.top, f0.cell);
+            // the stock as the setup starts (a second setup: with what the first cut through)
+            let mut f = cam::stock_field(&o.job, &self.cnc.setup);
             if f.nx != f0.nx || f.ny != f0.ny {
                 f = f0.clone();
                 f.h.iter_mut().for_each(|h| *h = f0.top as f32);
@@ -645,8 +727,17 @@ impl App {
                         }
                     }
                 });
-                if small(ui, Icon::Undo, "Ausrichtung zurücksetzen", can, false).clicked() {
+                if small(ui, Icon::Undo, "Ausrichtung zurücksetzen", can && self.cnc.side == 1, false).clicked() {
                     self.cnc.rot = DMat3::IDENTITY.to_cols_array();
+                }
+                let side2 = self.cnc.side == 2;
+                let (label, tip) = if side2 { ("Zurück zu Aufspannung 1", "Wieder die Oberseite bearbeiten") } else { ("Wenden: Aufspannung 2", "Teil umdrehen und die Rückseite fräsen – wo Aufspannung 1 schon freigefräst hat, wird nur noch die Haut abgetragen") };
+                if small(ui, Icon::PrRotate, label, !busy && has_part && (side2 || self.cnc_fresh()), side2).on_hover_text(tip).clicked() {
+                    if side2 {
+                        self.cnc_side_one();
+                    } else {
+                        self.cnc_flip();
+                    }
                 }
                 if small(ui, Icon::PrStats, "Werkzeuge …", !busy, self.cnc.tools_open).clicked() {
                     self.cnc.tools_open = !self.cnc.tools_open;
@@ -763,7 +854,8 @@ impl App {
             return;
         }
         let s = &self.cnc.setup;
-        let files = match cam::nc::write(&o, s, &self.data.name, &crate::slicer::now_text()) {
+        let prog_name = if self.cnc.side == 2 { format!("{}_A2", self.data.name) } else { self.data.name.clone() };
+        let files = match cam::nc::write(&o, s, &prog_name, &crate::slicer::now_text()) {
             Ok(f) => f,
             Err(e) => {
                 self.say(format!("CNC: {}", e), MsgKind::Error);
@@ -913,7 +1005,16 @@ impl App {
             });
             let tool = self.cnc.setup.tools.iter().find(|t| t.number == op.tool).cloned();
             if let Some(t) = tool {
-                let (c, _) = cam::cutting(&t, &material, &machine);
+                if op.kind == OpKind::Rough {
+                    ui.horizontal(|ui| {
+                        ui.add_space(14.0);
+                        ui.checkbox(&mut op.adaptive, "Adaptiv (HSM)").on_hover_text("Kleine seitliche Zustellung, volle Schneidenlänge, geglättete Bahnen und höherer Vorschub – schont den Fräser und ist meist schneller");
+                    });
+                }
+                let (mut c, _) = cam::cutting(&t, &material, &machine);
+                if op.adaptive && op.kind == OpKind::Rough {
+                    c = cam::adaptive(&c, &t, &machine);
+                }
                 opt_num(ui, "Zustellung", &mut op.stepdown, c.ap, 0.01, 50.0, "mm", 2);
                 opt_num(ui, "Schrittweite (Anteil Ø)", &mut op.stepover, c.ae / t.diameter, 0.02, 0.9, "", 2);
                 opt_num(ui, "Drehzahl", &mut op.rpm, c.rpm, machine.rpm_min.max(1.0), machine.rpm_max, "1/min", 0);
@@ -1021,6 +1122,31 @@ impl App {
         self.cnc_sync_part();
         let job = self.cnc.out.as_ref().map(|o| o.job.clone()).or_else(|| self.cnc_model().and_then(|m| cam::Job::new(&m, &self.cnc.setup)));
         let (lo, hi) = job.as_ref().map(|j| (j.stock_lo, j.stock_hi)).unwrap_or((DVec3::new(0.0, 0.0, -10.0), DVec3::new(100.0, 100.0, 0.0)));
+        {
+            let st = super::tipps_rules::CamState {
+                has_part: job.is_some(),
+                stock: job.as_ref().map(|j| j.stock_size().to_array()),
+                running: self.cnc.job.is_some(),
+                error: self.cnc.error.as_deref(),
+                sim: self.cnc.out.as_ref().map(|o| &o.sim),
+                fresh: self.cnc_fresh(),
+                bigger_machine: job.as_ref().and_then(|j| self.cnc_bigger_machine(j.stock_size())).map(|m| m.name()),
+            };
+            let tips = super::tipps_rules::cnc(&self.cnc.setup, &st);
+            // above the timeline along the bottom, and above the progress box while it runs
+            if let Some(key) = super::tipps::card(ui, rect, "cnc", &tips, if self.cnc.out.is_some() || self.cnc.job.is_some() { 60.0 } else { 0.0 }) {
+                match key {
+                    "fit" => self.cnc_fit(),
+                    "machine" => {
+                        if let Some(m) = job.as_ref().and_then(|j| self.cnc_bigger_machine(j.stock_size())) {
+                            self.say(format!("CNC: Maschine {} gewählt.", m.name()), MsgKind::Info);
+                            self.cnc.setup.machine = m;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         let mut bb = crate::kernel::math::BBox::default();
         for p in [lo, hi] {
             let q = smesh::printer_to_world(p);
@@ -1162,9 +1288,6 @@ impl App {
             }
             self.cnc_timeline(ui, rect, &o);
             self.cnc_hud(&painter, rect, &o);
-        } else {
-            let msg = if self.cnc.job.is_some() { "" } else { "Maschine, Werkstoff und Werkzeuge wählen, dann „Bahnen berechnen“." };
-            painter.text(rect.center_bottom() - vec2(0.0, 40.0), Align2::CENTER_CENTER, msg, FontId::proportional(14.0), Color32::from_rgb(60, 66, 74));
         }
         if let Some(j) = &self.cnc.job {
             let k = j.prog.done.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;

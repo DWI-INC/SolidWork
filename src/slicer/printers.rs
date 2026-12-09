@@ -709,6 +709,7 @@ pub fn process_presets_for(p: &Printer) -> Vec<Process> {
                 bridge_flow: 0.95,
                 reduce_infill_retraction: true,
                 gcode_comments: false,
+                paint: vec![],
             }
         })
         .collect()
@@ -728,7 +729,7 @@ mod tests {
     fn presets_are_valid() {
         for p in all_printers() {
             for q in process_presets_for(&p) {
-                let s = Settings { printer: p.clone(), filament: filament_presets()[0].clone(), process: q, events: vec![] };
+                let s = Settings { printer: p.clone(), filament: filament_presets()[0].clone(), process: q, events: vec![], calibration: None };
                 assert!(s.validate().is_empty(), "{}: {:?}", p.name(), s.validate());
             }
         }

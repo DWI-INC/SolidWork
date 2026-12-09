@@ -1545,6 +1545,18 @@ impl App {
             prims.push(Prim::Text { pos: p, text: idx.to_string(), h, angle: 0.0, halign: 0, valign: 0, c });
             hits.push(Hit { min: p - V2::splat(rr), max: p + V2::splat(rr), sel });
         }
+        // Schweißen: ISO 2553 symbols in the orthographic views and the weld table
+        if self.asm.as_ref().is_some_and(|a| a.editing.is_none()) {
+            for v in &sheet.views {
+                if v.exploded || v.kind == ViewKind::Detail || v.orient.is_some_and(|o| o.pictorial()) {
+                    continue;
+                }
+                if let Some(g) = geoms.get(&v.id) {
+                    self.weld_view_prims(g, v.pos, h, &mut prims);
+                }
+            }
+            self.weld_sheet_table(&sheet, h, &mut prims);
+        }
         // BOM table
         if let Some(t) = &sheet.bom {
             let c = colour(DSel::Bom, INK);

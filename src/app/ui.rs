@@ -14,6 +14,9 @@ impl App {
         if self.tab == Tab::Pcb {
             return self.pcb_shortcuts(ctx);
         }
+        if self.tab == Tab::Draft2d {
+            return self.d2_shortcuts(ctx);
+        }
         let typing = ctx.wants_keyboard_input();
         let (cmd, shift) = ctx.input(|i| (i.modifiers.command, i.modifiers.shift));
         let pressed = |k: egui::Key| ctx.input(|i| i.key_pressed(k));
@@ -475,6 +478,23 @@ impl eframe::App for App {
                 self.load(p);
             }
         }
+        // a part still being read on its worker: polled before the Startseite, drawing and
+        // idea screens return, or a part opened from there (taking > 50 ms) never shows up
+        self.poll_open(ctx);
+        if let Some(job) = &self.open_job {
+            // a large part is still being read and regenerated on its worker
+            if job.started.elapsed() > std::time::Duration::from_millis(150) {
+                let name = job.path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                egui::Area::new(egui::Id::new("open_job")).order(egui::Order::Foreground).anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)).interactable(false).show(ctx, |ui| {
+                    egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(format!("{} wird geöffnet …", name));
+                        });
+                    });
+                });
+            }
+        }
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
         self.trail_tick(ctx);
         if self.idea.is_some() {
@@ -526,25 +546,12 @@ impl eframe::App for App {
         }
 
         self.poll_preview(ctx);
-        self.poll_open(ctx);
-        if let Some(job) = &self.open_job {
-            // a large part is still being read and regenerated on its worker
-            if job.started.elapsed() > std::time::Duration::from_millis(150) {
-                let name = job.path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                egui::Area::new(egui::Id::new("open_job")).order(egui::Order::Foreground).anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)).interactable(false).show(ctx, |ui| {
-                    egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(format!("{} wird geöffnet …", name));
-                        });
-                    });
-                });
-            }
-        }
         self.sim_tick(ctx);
         self.print_tick(ctx);
         self.cnc_tick(ctx);
+        self.mould_tick(ctx);
         self.pcb_tick();
+        self.d2_tick();
         self.title_bar(ctx);
         self.tab_strip(ctx);
         let mut outcome = Outcome::None;
@@ -577,8 +584,12 @@ impl eframe::App for App {
                         self.print_panel(ui)
                     } else if self.tab == Tab::Pcb {
                         self.pcb_panel(ui)
+                    } else if self.tab == Tab::Draft2d {
+                        self.d2_panel(ui)
                     } else if self.tab == Tab::Cnc {
                         self.cnc_panel(ui)
+                    } else if self.tab == Tab::Mould {
+                        self.mould_panel(ui)
                     } else {
                         self.navigator(ui)
                     }
@@ -604,7 +615,7 @@ impl eframe::App for App {
         }
         self.combo_bar(ctx, central);
         // the view toolbar has nothing to do over Printables (and would sit on its toolbar)
-        if !(self.tab == Tab::Print && self.print.web_open) {
+        if !(self.tab == Tab::Print && self.print.web_open) && self.tab != Tab::Draft2d {
             self.graphics_toolbar(ctx, central);
         }
         self.file_menu_ui(ctx);
@@ -625,8 +636,12 @@ impl eframe::App for App {
         self.tool_windows(ctx);
         self.sim_windows(ctx);
         self.apps_windows(ctx);
+        self.mech_windows(ctx);
+        self.weld_windows(ctx);
+        self.blech_windows(ctx);
         self.print_windows(ctx);
         self.cnc_windows(ctx);
+        self.mould_windows(ctx);
         self.pcb_windows(ctx);
         self.open_dialog_ui(ctx);
         self.export_dialog_ui(ctx);

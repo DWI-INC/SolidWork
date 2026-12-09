@@ -1,3 +1,4 @@
+pub mod brep;
 pub mod builders;
 pub mod corner;
 pub mod csg;

@@ -289,6 +289,46 @@ pub fn shape_faces(t: &Topology, seeds: &[usize], cut: bool, all: bool) -> Vec<u
     set
 }
 
+/// True for a blend: a curved face that turns through less than about 130° (a round or a
+/// fillet, not a hole or a whole cylinder) and lies between at least two other faces.
+pub fn is_blend(t: &Topology, adj: &Adjacency, f: usize) -> bool {
+    let face = &t.faces[f];
+    if face.planar || adj.nbrs[f].len() < 2 || adj.convex[f].is_none() {
+        return false;
+    }
+    let m = face.polys.iter().map(|&pi| t.planes[pi].n * t.poly_area(pi)).sum::<V3>();
+    if m.length() < 1e-12 {
+        return false;
+    }
+    let m = m.normalize();
+    face.polys.iter().all(|&pi| t.planes[pi].n.dot(m) > 65f64.to_radians().cos())
+}
+
+/// Rundungskette: the blends reached from the seeds through neighbouring blends of the same
+/// kind, rounds only with rounds and fillets only with fillets (a round chain along an edge
+/// loop).
+pub fn round_chain(t: &Topology, seeds: &[usize]) -> Vec<usize> {
+    let adj = adjacency(t);
+    let mut set: HashSet<usize> = HashSet::new();
+    let mut q: VecDeque<usize> = VecDeque::new();
+    for &s in seeds {
+        if s < t.faces.len() && is_blend(t, &adj, s) && set.insert(s) {
+            q.push_back(s);
+        }
+    }
+    while let Some(x) = q.pop_front() {
+        for &y in &adj.nbrs[x] {
+            if !set.contains(&y) && adj.convex[y] == adj.convex[x] && is_blend(t, &adj, y) {
+                set.insert(y);
+                q.push_back(y);
+            }
+        }
+    }
+    let mut v: Vec<usize> = set.into_iter().collect();
+    v.sort();
+    v
+}
+
 /// Geometrieregel: faces sharing a property with `seed`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Rule {
@@ -1553,4 +1593,110 @@ pub fn replane(polys: Vec<CPolygon>) -> Vec<CPolygon> {
             Some(p)
         })
         .collect()
+}
+
+/// Imported faceted geometry (a faceted STEP or a mesh) carries every facet of a cylinder or a
+/// round as its own flat face. Strips that meet along parallel edges at a small angle, all
+/// turning about the same axis, are one curved surface: returns a group number per face so
+/// such strips can share one surface tag. Faces that are not strips keep a group of their own.
+pub fn import_surface_groups(faces: &[crate::model::features::ImportFace]) -> Vec<usize> {
+    let n = faces.len();
+    let pos = |f: usize, i: u32| -> Option<V3> { faces[f].v.get(i as usize).map(|q| V3::new(q[0] as f64, q[1] as f64, q[2] as f64)) };
+    // the plane normal of each flat face (None: curved, empty or not flat)
+    let normal: Vec<Option<V3>> = (0..n)
+        .map(|f| {
+            let mut nn: Option<V3> = None;
+            for t in &faces[f].t {
+                let (a, b, c) = (pos(f, t[0])?, pos(f, t[1])?, pos(f, t[2])?);
+                let m = (b - a).cross(c - a);
+                if m.length() < 1e-12 {
+                    continue;
+                }
+                let m = m.normalize();
+                match nn {
+                    None => nn = Some(m),
+                    Some(k) if k.dot(m) > 1.0 - 1e-6 => {}
+                    _ => return None,
+                }
+            }
+            nn
+        })
+        .collect();
+    let q = |p: V3| ((p.x * 1e4).round() as i64, (p.y * 1e4).round() as i64, (p.z * 1e4).round() as i64);
+    // boundary edges of each face (edges used by one of its triangles only)
+    let mut edges: HashMap<((i64, i64, i64), (i64, i64, i64)), Vec<(usize, V3, V3)>> = HashMap::new();
+    for f in 0..n {
+        if normal[f].is_none() {
+            continue;
+        }
+        let mut own: HashMap<((i64, i64, i64), (i64, i64, i64)), (usize, V3, V3)> = HashMap::new();
+        let mut count: HashMap<((i64, i64, i64), (i64, i64, i64)), usize> = HashMap::new();
+        for t in &faces[f].t {
+            for k in 0..3 {
+                let (Some(a), Some(b)) = (pos(f, t[k]), pos(f, t[(k + 1) % 3])) else { continue };
+                let (qa, qb) = (q(a), q(b));
+                let key = if qa < qb { (qa, qb) } else { (qb, qa) };
+                *count.entry(key).or_default() += 1;
+                own.insert(key, (f, a, b));
+            }
+        }
+        for (k, c) in count {
+            if c == 1 {
+                edges.entry(k).or_default().push(own[&k]);
+            }
+        }
+    }
+    let mut parent: Vec<usize> = (0..n).collect();
+    fn find(p: &mut [usize], x: usize) -> usize {
+        let mut x = x;
+        while p[x] != x {
+            p[x] = p[p[x]];
+            x = p[x];
+        }
+        x
+    }
+    // the axis direction each strip turns about, from its first smooth seam
+    let mut axis: Vec<Option<V3>> = vec![None; n];
+    let cos_max = 35f64.to_radians().cos();
+    let mut seams: Vec<(usize, usize, V3)> = vec![];
+    for list in edges.values() {
+        if list.len() != 2 || list[0].0 == list[1].0 {
+            continue;
+        }
+        let (f, g) = (list[0].0, list[1].0);
+        let (Some(nf), Some(ng)) = (normal[f], normal[g]) else { continue };
+        let c = nf.dot(ng);
+        if c >= 1.0 - 1e-9 || c < cos_max {
+            continue;
+        }
+        let e = list[0].2 - list[0].1;
+        if e.length() < 1e-9 {
+            continue;
+        }
+        let e = e.normalize();
+        if nf.dot(e).abs() > 1e-4 || ng.dot(e).abs() > 1e-4 {
+            continue;
+        }
+        seams.push((f, g, e));
+    }
+    seams.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    for (f, g, e) in seams {
+        let same = |a: Option<V3>| a.is_none_or(|a| a.dot(e).abs() > 1.0 - 1e-4);
+        if !same(axis[f]) || !same(axis[g]) {
+            continue;
+        }
+        axis[f] = Some(e);
+        axis[g] = Some(e);
+        let (rf, rg) = (find(&mut parent, f), find(&mut parent, g));
+        if rf != rg {
+            parent[rf] = rg;
+        }
+    }
+    let roots: Vec<usize> = (0..n).map(|f| find(&mut parent, f)).collect();
+    let mut size: HashMap<usize, usize> = HashMap::new();
+    for &r in &roots {
+        *size.entry(r).or_default() += 1;
+    }
+    // a pair of strips is a bent flange, not a surface: only groups of three and more
+    (0..n).map(|f| if size[&roots[f]] >= 3 { roots[f] } else { f }).collect()
 }

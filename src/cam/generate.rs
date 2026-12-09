@@ -724,9 +724,7 @@ pub fn part_height(job: &Job, f: &Field, tol_xy: f64) -> Vec<f32> {
 pub fn generate(job: &Job, s: &Setup, prog: &Progress) -> Result<Program, String> {
     let m = s.material();
     let mc = &s.machine;
-    let size = job.stock_size();
-    let cell = Field::cell_for(size.x, size.y);
-    let mut f = Field::new(job.stock_lo.x, job.stock_lo.y, job.stock_hi.x, job.stock_hi.y, job.stock_lo.z, job.stock_hi.z, cell);
+    let mut f = super::stock_field(job, s);
     let part_h = part_height(job, &f, 0.01);
     let safe = job.stock_hi.z + s.safe_z;
     let mut program = Program { safe_z: safe, ..Default::default() };
@@ -794,6 +792,17 @@ pub fn generate(job: &Job, s: &Setup, prog: &Progress) -> Result<Program, String
             c.feed = fd;
             c.plunge = (fd * 0.3).max(10.0);
         }
+        let adaptive = op.adaptive && op.kind == OpKind::Rough;
+        if adaptive {
+            c = super::adaptive(&c, &tool, mc);
+            program.notes.push(format!(
+                "Adaptives Schruppen mit {}: {:.1} mm tief, {:.2} mm seitlich, {:.0} mm/min – der Fräser arbeitet mit der ganzen Schneide.",
+                tool.label(),
+                c.ap,
+                c.ae,
+                c.feed
+            ));
+        }
         if let Some(sd) = op.stepdown {
             c.ap = sd;
         }
@@ -852,6 +861,22 @@ pub fn generate(job: &Job, s: &Setup, prog: &Progress) -> Result<Program, String
                 };
                 let stock = rect(job.stock_lo, job.stock_hi, 0.0);
                 let domain = poly::offset_tool(&stock, r - c.ae.min(r) * 0.5);
+                // second setup: where the first one cleared down to the part, only the skin is
+                // left on top; below it there is nothing to rough
+                let air = match &s.carry {
+                    Some(cy) if !finish => {
+                        // outside the stock is air as well
+                        let around = poly::diff(&rect(job.stock_lo, job.stock_hi, 2.0 * r + 2.0), &stock);
+                        let a = cy.air(job.wcs, 1.0);
+                        if a.is_empty() {
+                            vec![]
+                        } else {
+                            poly::offset(&poly::union(&a, &around), -r)
+                        }
+                    }
+                    _ => vec![],
+                };
+                let skin_z = job.stock_hi.z - s.carry.as_ref().map(|c| c.skin).unwrap_or(0.0) - 0.05;
                 let nlv = lv.len().max(1);
                 for (li, &z) in lv.iter().enumerate() {
                     if prog.cancelled() {
@@ -870,6 +895,9 @@ pub fn generate(job: &Job, s: &Setup, prog: &Progress) -> Result<Program, String
                         }
                     }
                     let mut allowed = poly::diff(&domain, &forbid);
+                    if !air.is_empty() && z < skin_z {
+                        allowed = poly::diff(&allowed, &air);
+                    }
                     for h in bored.iter().filter(|h| z < h.3 - 1e-6) {
                         allowed = poly::diff(&allowed, &disc(h.0, h.1, h.2 / 2.0 + 0.05));
                     }
@@ -899,7 +927,7 @@ pub fn generate(job: &Job, s: &Setup, prog: &Progress) -> Result<Program, String
                             continue;
                         }
                     }
-                    clear_area(&mut b, &allowed, &domain, z, c.ae.max(0.05));
+                    clear_area(&mut b, &allowed, &domain, z, c.ae.max(0.05), if adaptive { (r * 0.5).max(c.ae) } else { 0.0 });
                 }
                 if !finish {
                     for h in &bored {
@@ -1029,7 +1057,10 @@ fn refine(drop_at: &dyn Fn(f64) -> Option<f64>, a: DVec3, b: DVec3, depth: u32, 
 
 /// Clears an area at height z with rings: regions open to the outside from the outside in,
 /// closed pockets from their middle out (constant engagement, no full-width slotting).
-fn clear_area(b: &mut Builder, allowed: &Shapes, domain: &Shapes, z: f64, ae: f64) {
+/// Clears `allowed` in rings `ae` apart. `round` > 0 (adaptive clearing): every ring inside
+/// the outermost gets its corners rounded to that radius, so the cutter never buries itself
+/// in a corner of material.
+fn clear_area(b: &mut Builder, allowed: &Shapes, domain: &Shapes, z: f64, ae: f64, round: f64) {
     let dbox = poly::bbox(domain);
     for shp in allowed {
         let one: Shapes = vec![shp.clone()];
@@ -1043,7 +1074,8 @@ fn clear_area(b: &mut Builder, allowed: &Shapes, domain: &Shapes, z: f64, ae: f6
         let mut guard = 0;
         while !cur.is_empty() && guard < 5000 {
             let mut level = vec![];
-            for s in &cur {
+            let src = if round > 0.0 && guard > 0 { poly::offset_join(&poly::offset(&cur, -round), round, true) } else { cur.clone() };
+            for s in &src {
                 for c in s {
                     if c.len() >= 3 && poly::contour_len(c) > 0.05 {
                         level.push(poly::simplify_contour(c, 0.002));
