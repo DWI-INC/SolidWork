@@ -94,7 +94,9 @@ jobs:
 
   macos:
     if: github.event_name != 'release' || github.event.release.assets[0] == null
-    runs-on: macos-15
+    # An Intel machine builds both versions: GitHub never had a free Apple Silicon one for this
+    # repository (the job was given up after 15 minutes in the queue every time).
+    runs-on: macos-15-intel
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
@@ -109,22 +111,18 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: macos-release-${{ hashFiles('Cargo.lock') }}
+          key: macos-intel-release-${{ hashFiles('Cargo.lock') }}
       - name: Build (Apple Silicon and Intel)
         run: |
           cargo build --release --locked --target aarch64-apple-darwin
           cargo build --release --locked --target x86_64-apple-darwin
-      - name: Test
-        id: test
-        continue-on-error: true
-        run: cargo test --release --locked --target aarch64-apple-darwin
       - name: Package the disk images
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           mkdir -p dist
           for pair in "aarch64-apple-darwin:arm64" "x86_64-apple-darwin:x64"; do
             target=${pair%%:*}; name=${pair##*:}
-            BIN_DIR=target/$target/release ICON_TOOL=target/aarch64-apple-darwin/release/make_icon ./scripts/bundle.sh
+            BIN_DIR=target/$target/release ICON_TOOL=target/x86_64-apple-darwin/release/make_icon ./scripts/bundle.sh
             lipo -archs SolidWork.app/Contents/MacOS/solidwork
             codesign --force --deep -s - SolidWork.app
             rm -rf stage && mkdir stage && cp -R SolidWork.app stage/ && ln -s /Applications stage/Applications
@@ -138,7 +136,7 @@ jobs:
         id: gui
         continue-on-error: true
         run: |
-          FREO_DEMO=bracket FREO_SHOT="$PWD/macos-start.png" FREO_EXIT=1 target/aarch64-apple-darwin/release/solidwork &
+          FREO_DEMO=bracket FREO_SHOT="$PWD/macos-start.png" FREO_EXIT=1 target/x86_64-apple-darwin/release/solidwork &
           pid=$!
           for i in $(seq 1 60); do test -s macos-start.png && break; sleep 2; done
           kill $pid 2>/dev/null || true
@@ -155,9 +153,6 @@ jobs:
       - name: Report start check
         if: steps.gui.outcome == 'failure'
         run: echo "::warning::the app did not start on the macOS runner (it has no display hardware; the build itself succeeded)"
-      - name: Report test result
-        if: steps.test.outcome == 'failure'
-        run: echo "::warning::cargo test failed on macOS; the packages were still built"
 
   windows:
     if: github.event_name != 'release' || github.event.release.assets[0] == null
@@ -181,10 +176,6 @@ jobs:
           cargo build --release --locked --target i686-pc-windows-msvc
           cargo build --release --locked --target x86_64-pc-windows-msvc
           cargo build --release --locked --target aarch64-pc-windows-msvc
-      - name: Test
-        id: test
-        continue-on-error: true
-        run: cargo test --release --locked --target x86_64-pc-windows-msvc
       - name: Runtime assets (printer, nozzle and spool models)
         shell: bash
         run: ./scripts/runtime-assets.sh win-assets
@@ -243,6 +234,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name || inputs.tag }}" dist/* --clobber
+
+  # The tests for macOS and Windows, apart from the packages (which do not wait for them) and split
+  # over several machines. All parts of one system together are the whole test suite.
+  tests:
+    name: tests (${{ matrix.system }}, part ${{ matrix.part }} of ${{ matrix.parts }})
+    if: github.event_name != 'release' || github.event.release.assets[0] == null
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Windows, runner: windows-latest, part: 1, parts: 3 }
+          - { system: Windows, runner: windows-latest, part: 2, parts: 3 }
+          - { system: Windows, runner: windows-latest, part: 3, parts: 3 }
+          - { system: macOS, runner: macos-15-intel, part: 1, parts: 2 }
+          - { system: macOS, runner: macos-15-intel, part: 2, parts: 2 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: tests-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Test
+        id: test
+        continue-on-error: true
+        shell: bash
+        run: ./scripts/ci-tests.sh ${{ matrix.part }} ${{ matrix.parts }} --locked
       - name: Report test result
         if: steps.test.outcome == 'failure'
-        run: echo "::warning::cargo test failed on Windows; the packages were still built"
+        shell: bash
+        run: echo "::warning::cargo test failed on ${{ matrix.system }} (part ${{ matrix.part }} of ${{ matrix.parts }}); the packages are built separately"
