@@ -68,7 +68,7 @@ Section: graphics
 Priority: optional
 Architecture: $ARCH
 Installed-Size: $SIZE
-Depends: libc6, libgcc-s1, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, libwayland-client0, libwayland-egl1, libfontconfig1
+Depends: libc6, libgcc-s1, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, libwayland-client0, libwayland-egl1, libfontconfig1, libasound2
 Recommends: xdg-desktop-portal, zenity
 Maintainer: SolidWork <noreply@github.com>
 Homepage: https://github.com/DWI-INC/SolidWork

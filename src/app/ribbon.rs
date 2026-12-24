@@ -738,6 +738,7 @@ impl App {
             (Tab::Annot3d, "Anmerkungen erstellen"),
             (Tab::Tools, "Werkzeuge"),
             (Tab::View, "Ansicht"),
+            (Tab::Collab, "Zusammenarbeit"),
             (Tab::Flex, "Flexible Modellierung"),
             (Tab::Apps, "Anwendungen"),
             (Tab::Htl, "HTL"),
@@ -1063,6 +1064,7 @@ impl App {
                     }
                     Tab::Annot3d => self.annot3d_ribbon(ui),
                     Tab::View => self.view_ribbon(ui),
+                    Tab::Collab => self.collab_ribbon(ui),
                     Tab::Tools if asm => self.asm_tools_ribbon(ui),
                     Tab::Tools => self.tools_ribbon(ui),
                     Tab::Flex => self.flex_ribbon(ui),

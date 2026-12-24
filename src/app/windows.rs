@@ -373,6 +373,10 @@ impl App {
         if close {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        // a session is left (or ended for all) before the window goes
+        if self.collab_closing() {
+            return;
+        }
         if self.close_ask.is_none() {
             self.close_ask = Some(self.unsaved_work());
         }

@@ -213,8 +213,12 @@ impl App {
         }
         // Flexible Modellierung: the Verschieben / Versatz arrow drags the distance (flex.rs)
         let (flex_hot, _) = self.flex_handle_input(ui, &resp, rect);
+        // Zusammenarbeit: pointer for the others, points of an annotation
+        let noted = self.collab_input(&resp, rect);
 
-        if self.sketch.is_some() && self.resetup.is_some() {
+        if noted {
+            self.hover = None;
+        } else if self.sketch.is_some() && self.resetup.is_some() {
             // Skizzen-Setup: a plane or planar face picked in the graphics window becomes the new sketch plane
             self.hover = hover_pos.and_then(|hp| self.pick_at(local(hp))).filter(|p| self.plane_ref(&[*p]).is_some());
             if resp.clicked() {
@@ -470,7 +474,7 @@ impl App {
             glass.extend_from_slice(&op.ghost);
         }
         // Live-Simulation: the result picture replaces the model
-        let sim = self.sim_frame(&mut lines);
+        let sim = self.sim_frame(&mut lines).or_else(|| self.collab_frame(&mut glass));
         self.apps_lines(&mut lines);
         self.weld_lines(&mut lines);
         self.weld_glass(&mut glass);
@@ -556,6 +560,7 @@ impl App {
         self.draw_weld_symbols(&painter, &to_screen);
         self.draw_circuit(&painter, &to_screen);
         self.mech_overlay(&painter, rect);
+        self.collab_paint(&painter, rect, &to_screen);
         // exact curves where interfering components cross (solved positions: not when exploded)
         if let Some(a) = self.asm.as_ref().filter(|a| a.interference.is_some() && !a.exploded) {
             for c in &a.interference_curves {

@@ -1152,9 +1152,13 @@ impl App {
         d.redo.clear();
         f(&mut d.data);
         d.dirty = true;
+        self.collab_touched("Zeichnung geändert.");
     }
 
     pub fn drw_undo(&mut self, redo: bool) {
+        if self.collab_undo(redo) {
+            return;
+        }
         let Some(d) = &mut self.drw else { return };
         let (from, to) = if redo { (&mut d.redo, &mut d.undo) } else { (&mut d.undo, &mut d.redo) };
         let Some(prev) = from.pop() else { return };

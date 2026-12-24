@@ -182,7 +182,7 @@ impl App {
                 ui.painter().line_segment([sep.center_top(), sep.center_bottom()], Stroke::new(1.0_f32, SEP));
                 // Creo's message area: the last two messages, newest at the bottom with a bullet
                 let msgs: Vec<&Message> = self.messages.iter().rev().take(2).collect::<Vec<_>>().into_iter().rev().collect();
-                let w = (ui.available_width() - 330.0).max(160.0);
+                let w = (ui.available_width() - 330.0 - self.collab_status_width()).max(160.0);
                 // a new message lights up for a moment, so it is noticed without looking for it
                 let key = {
                     use std::hash::{Hash, Hasher};
@@ -272,6 +272,7 @@ impl App {
                             self.creo.search = Some(String::new());
                         }
                     }
+                    self.collab_status(ui);
                     if self.creo.home {
                         return;
                     }
@@ -439,6 +440,7 @@ impl App {
             });
         }
         self.status_bar(ctx);
+        self.collab_panel(ctx);
         if self.show_nav {
             egui::SidePanel::left("home_nav")
                 .resizable(true)
@@ -458,6 +460,7 @@ impl App {
         self.creo_file_ui(ctx);
         self.file_browser_ui(ctx);
         self.name_dialog_ui(ctx);
+        self.collab_windows(ctx);
     }
 }
 
@@ -530,6 +533,13 @@ impl App {
         // a part still being read on its worker: polled before the Startseite, drawing and
         // idea screens return, or a part opened from there (taking > 50 ms) never shows up
         self.poll_open(ctx);
+        if self.collab.ctx.is_none() {
+            self.collab.ctx = Some(ctx.clone());
+        }
+        if self.collab_tick() {
+            ctx.request_repaint();
+        }
+        self.collab_keys(ctx);
         if let Some(job) = &self.open_job {
             // a large part is still being read and regenerated on its worker
             if job.started.elapsed() > std::time::Duration::from_millis(150) {
@@ -654,6 +664,7 @@ impl App {
                     }
                 });
         }
+        self.collab_panel(ctx);
         let mut central = Rect::NOTHING;
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
             central = ui.max_rect();
@@ -719,6 +730,7 @@ impl App {
         self.mini_toolbar(ctx);
         self.suppress_dialog(ctx);
         self.replace_refs_dialog(ctx);
+        self.collab_windows(ctx);
         hand_cursor(ctx);
         self.demo_tick(ctx);
     }

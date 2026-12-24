@@ -94,8 +94,9 @@ xattr -cr "$APP"
 if [ "$SIGN_IDENTITY" = "-" ]; then
   codesign --force --deep --sign - "$APP"
 else
-  # hardened runtime and a secure timestamp: both required by the notary service
-  codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
+  # hardened runtime and a secure timestamp: both required by the notary service. The hardened
+  # runtime blocks the microphone (Zusammenarbeit) unless the app is entitled to it.
+  codesign --force --deep --options runtime --timestamp --entitlements packaging/macos/entitlements.plist --sign "$SIGN_IDENTITY" "$APP"
 fi
 codesign --verify --deep --strict "$APP"
 

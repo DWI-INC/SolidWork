@@ -825,6 +825,7 @@ impl App {
                 self.creo.hm.server_dlg = if self.creo.hm.server_dlg.is_some() { None } else { Some(Default::default()) };
             }
         });
+        self.collab_ribbon(ui);
         self.htl_open_group(ui);
         self.htl_display_group(ui);
         use super::settings::SetPage;
@@ -2478,6 +2479,9 @@ impl App {
     // ---------------- Kopie speichern / Exportieren ----------------
 
     pub fn export_dialog(&mut self, format: Option<super::export::Format>) {
+        if !self.collab_may_export() {
+            return;
+        }
         if self.busy() {
             self.say("Vor dem Exportieren das aktive KE abschließen.", MsgKind::Warning);
             return;

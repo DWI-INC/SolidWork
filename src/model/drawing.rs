@@ -545,6 +545,9 @@ pub struct Balloon {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sheet {
+    /// identifies the sheet in a collaboration session (empty until then)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub uid: String,
     pub size: SheetSize,
     pub orient: Orientation,
     /// default view scale
@@ -573,7 +576,7 @@ pub struct Sheet {
 
 impl Sheet {
     pub fn new(size: SheetSize, orient: Orientation) -> Sheet {
-        Sheet { size, orient, scale: 1.0, views: vec![], shown: vec![], dims: vec![], notes: vec![], bom: None, balloons: vec![], gtols: vec![], datums: vec![], finishes: vec![], format: None }
+        Sheet { uid: String::new(), size, orient, scale: 1.0, views: vec![], shown: vec![], dims: vec![], notes: vec![], bom: None, balloons: vec![], gtols: vec![], datums: vec![], finishes: vec![], format: None }
     }
     /// Next datum letter not used on the sheet (I, O and Q are skipped, as in ASME Y14.5).
     pub fn next_datum(&self) -> String {
@@ -660,6 +663,10 @@ impl Sheet {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DrawingData {
+    /// globally unique id of this document, kept when it is renamed or copied into an assembly
+    /// (empty until it takes part in a collaboration session)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub uid: String,
     pub name: String,
     pub sheets: Vec<Sheet>,
     pub next_id: u32,
@@ -702,6 +709,7 @@ pub fn today() -> String {
 impl DrawingData {
     pub fn new(name: &str, model_name: &str, size: SheetSize, orient: Orientation) -> DrawingData {
         DrawingData {
+            uid: String::new(),
             name: name.into(),
             sheets: vec![Sheet::new(size, orient)],
             next_id: 1,

@@ -215,6 +215,7 @@ fn ctype_icon(t: AsmCType) -> Icon {
 /// A copy of the assembly for drawing the model tree: imported faces are left out.
 fn tree_copy(d: &AssemblyData) -> AssemblyData {
     let light = |m: &ModelData| ModelData {
+        uid: m.uid.clone(),
         name: m.name.clone(),
         features: m
             .features
@@ -231,6 +232,7 @@ fn tree_copy(d: &AssemblyData) -> AssemblyData {
         ..ModelData::new_part(&m.name)
     };
     AssemblyData {
+        uid: d.uid.clone(),
         name: d.name.clone(),
         skeleton: light(&d.skeleton),
         parts: d.parts.iter().map(|p| am::PartEntry { data: light(&p.data), source: p.source.clone(), board: p.board.clone(), device: p.device.clone(), modified: p.modified }).collect(),
@@ -362,6 +364,7 @@ impl App {
         a.redo.clear();
         f(&mut a.data);
         self.dirty = true;
+        self.collab_touched(label);
         self.asm_regenerate(false);
         if !label.is_empty() {
             self.say(label, MsgKind::Success);
@@ -373,6 +376,9 @@ impl App {
     }
 
     pub fn asm_undo(&mut self, redo: bool) {
+        if self.collab_undo(redo) {
+            return;
+        }
         if self.busy() {
             self.say("Rückgängig ist erst nach Abschluss oder Abbruch der Komponentenplatzierung möglich.", MsgKind::Warning);
             return;
@@ -630,6 +636,9 @@ impl App {
     // ---------- placement dashboard ----------
 
     pub fn edit_placement(&mut self, id: u64) {
+        if !self.collab_may_edit(id, true) {
+            return;
+        }
         let Some(a) = &mut self.asm else { return };
         if a.place.is_some() || a.editing.is_some() {
             return;
@@ -1172,6 +1181,7 @@ impl App {
                 let open = self.expanded.contains(&c.id);
                 let label = if new { format!("{}.PRT  (wird platziert)", c.part) } else { format!("{}.PRT", c.part) };
                 let (r, exp) = Self::paint_row(ui, 1, icon, &label, color, false, sel, Some(open));
+                self.collab_mark(ui, r.rect, c.id, true);
                 let x = r.rect.left() + 4.0 + 16.0 + 28.0;
                 if c.suppressed {
                     ui.painter().rect_filled(Rect::from_center_size(pos2(x, r.rect.center().y + 5.0), vec2(5.0, 5.0)), 0.0, Color32::BLACK);

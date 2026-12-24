@@ -2379,6 +2379,53 @@ impl FeatureKind {
         }
     }
 
+    /// Replaces the feature ids `references` lists (and the owners stored with faces and edges)
+    /// by `f` of them: after a feature had to take another id.
+    pub fn renumber(&mut self, f: &dyn Fn(u64) -> u64) {
+        use serde_json::Value;
+        // ids of generated axes are feature · 1000 + number
+        fn axis(id: u64, f: &dyn Fn(u64) -> u64) -> u64 {
+            if id >= 1000 {
+                f(id / 1000) * 1000 + id % 1000
+            } else {
+                f(id)
+            }
+        }
+        const IDS: [&str; 16] = ["point_ref", "d_ref", "features", "points", "inputs", "point_ids", "csys", "target", "tool", "to_point", "to_point2", "ref_pattern", "sketch_ref", "owner", "owners", "Point"];
+        fn walk(v: &mut Value, f: &dyn Fn(u64) -> u64) {
+            match v {
+                // a sketch numbers its own points and lines
+                Value::Object(o) if o.contains_key("entities") && o.contains_key("constraints") => {}
+                Value::Object(o) => {
+                    for (k, x) in o.iter_mut() {
+                        let key = k.as_str();
+                        match x {
+                            Value::Number(n) if n.is_u64() => {
+                                let id = n.as_u64().unwrap();
+                                if key == "Axis" {
+                                    *x = axis(id, f).into();
+                                } else if key == "Datum" || key == "Plane" || IDS.contains(&key) {
+                                    *x = f(id).into();
+                                }
+                            }
+                            // lists of ids (the points of a sketch are objects, not numbers)
+                            Value::Array(a) if IDS.contains(&key) && a.iter().all(|y| y.is_u64()) => a.iter_mut().for_each(|y| *y = f(y.as_u64().unwrap()).into()),
+                            _ => walk(x, f),
+                        }
+                    }
+                }
+                Value::Array(a) => a.iter_mut().for_each(|x| walk(x, f)),
+                _ => {}
+            }
+        }
+        if let Ok(mut v) = serde_json::to_value(&*self) {
+            walk(&mut v, f);
+            if let Ok(k) = serde_json::from_value(v) {
+                *self = k;
+            }
+        }
+    }
+
     /// Feature ids this feature depends on.
     pub fn references(&self) -> Vec<u64> {
         let mut out = vec![];
@@ -2607,6 +2654,10 @@ pub struct ArTarget {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ModelData {
+    /// globally unique id of this document, kept when it is renamed or copied into an assembly
+    /// (empty until it takes part in a collaboration session)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub uid: String,
     pub name: String,
     pub features: Vec<Feature>,
     pub parameters: Vec<Parameter>,
@@ -2784,6 +2835,7 @@ impl ModelData {
     pub fn new_part(name: &str) -> ModelData {
         let f = |id, name: &str, kind| Feature { id, name: name.into(), suppressed: false, hidden: false, kind };
         ModelData {
+            uid: String::new(),
             name: name.into(),
             features: vec![
                 // names of the German Creo start part (HTL template)

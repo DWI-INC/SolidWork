@@ -122,6 +122,14 @@ fn main() -> eframe::Result<()> {
         }
         return Ok(());
     }
+    // `solidwork --serve`: hosts a shared project without a window (docs/COLLABORATION.md)
+    if std::env::args().nth(1).as_deref() == Some("--serve") {
+        if let Err(e) = freo::collab::headless::serve(std::env::args().skip(2).collect()) {
+            eprintln!("solidwork --serve: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if let Err(err) = migrate_settings() {
         eprintln!("Could not import previous settings: {err}");
     }

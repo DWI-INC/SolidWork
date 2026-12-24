@@ -31,6 +31,25 @@ ring = "0.17"
 # TLS for printers: HTTPS hosts and Bambu Lab (FTPS + MQTT over TLS); ring needs no C toolchain
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8"
+# Collaboration (src/collab): QUIC over rustls gives encrypted ordered streams next to datagrams, so
+# speech and cursors never wait behind model data; tokio only drives its sockets on one thread
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros"] }
+# self-signed certificate that identifies a session's host (clients pin its fingerprint)
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+# finding sessions in the local network (mDNS/DNS-SD), invitation as QR code
+mdns-sd = { version = "0.23", default-features = false }
+qrcodegen = "1.8"
+# compact self-describing messages (keeps serde defaults and skipped fields, exact f64)
+rmp-serde = "1"
+bytes = "1"
+# own addresses for invitations; both are in the tree already (mdns-sd, wgpu tools)
+if-addrs = "0.15"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# speech: audio devices, Opus (libopus as Rust, no C toolchain), echo/noise/level processing
+cpal = "0.18"
+unsafe-libopus = "0.1"
+sonora = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 # 2D polygon booleans and offsets for the slicer (pure Rust)
 i_overlay = "9.1"

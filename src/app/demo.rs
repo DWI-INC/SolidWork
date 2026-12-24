@@ -210,11 +210,16 @@ impl App {
             "annot" => Some(Tab::Annot3d),
             "tools" => Some(Tab::Tools),
             "view" => Some(Tab::View),
+            "collab" => Some(Tab::Collab),
             "flex" => Some(Tab::Flex),
             "apps" => Some(Tab::Apps),
             "htl" => Some(Tab::Htl),
             _ => None,
         };
+        // FREO_DEMO=collab:<scene> shows a session with three more programs (collab/demo.rs)
+        if let Some(which) = scene.strip_prefix("collab:") {
+            return self.collab_demo(which);
+        }
         // FREO_DEMO=weld[:<view>] shows the welded demo frame in the Schweißen application
         if scene == "weld" || scene.starts_with("weld:") {
             self.weld_demo(scene.strip_prefix("weld:").unwrap_or(""));
@@ -1595,6 +1600,7 @@ impl App {
                 });
             });
         }
+        self.collab_demo_tick();
         if n == 1 {
             if let Ok(scene) = std::env::var("FREO_DEMO") {
                 self.demo_setup(&scene);

@@ -255,6 +255,11 @@ acts! {
         UiSmaller "ui.smaller" "Oberfläche verkleinern" Direct(ALL) [c(Key::Minus)]
         UiReset "ui.reset" "Oberfläche in Originalgröße" Direct(ALL) [c(Key::Num0)]
     }
+    "Zusammenarbeit" {
+        CollabSide "collab.side" "Arbeitsbereich ein-/ausblenden" Direct(ALL) [cs(Key::K)]
+        CollabMic "collab.mic" "Mikrofon ein/aus" Direct(ALL) [cs(Key::U)]
+        CollabTalk "collab.talk" "Sprechen (Taste halten)" Tool(ALL & !SCHEMATIC) [k(Key::Q)]
+    }
     "Bearbeiten" {
         Undo "edit.undo" "Rückgängig" Text(ALL & !HOME) [c(Key::Z)]
         Redo "edit.redo" "Wiederholen" Text(ALL & !HOME) [cs(Key::Z), c(Key::Y)]

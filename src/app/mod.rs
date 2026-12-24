@@ -18,6 +18,7 @@ pub mod breadboard;
 pub mod breadboard_ext;
 pub mod camera;
 pub mod cnc;
+pub mod collab;
 pub mod pcb;
 pub mod pcb_editors;
 pub mod cnc_gl;
@@ -258,6 +259,8 @@ pub enum Tab {
     Annot3d,
     Tools,
     View,
+    /// Zusammenarbeit: working on the project with others in the local network
+    Collab,
     Flex,
     /// Blech (sheet metal application)
     Sheet,
@@ -502,6 +505,8 @@ pub struct App {
     pub apps: apps::AppsUi,
     /// Schweißen: the welding application of an assembly
     pub weld: weld::WeldUi,
+    /// Zusammenarbeit: the session with others
+    pub collab: collab::CollabUi,
     /// 3D-Druck: printer, filament, quality, placement on the plate, slicing and preview
     pub print: print3d::PrintUi,
     /// CNC: machine, material, tools, toolpaths, simulation and crash check
@@ -631,6 +636,7 @@ impl App {
             sim: Default::default(),
             apps: Default::default(),
             weld: Default::default(),
+            collab: Default::default(),
             print: Default::default(),
             cnc: Default::default(),
             mould: Default::default(),
@@ -907,6 +913,7 @@ impl App {
         self.redo.clear();
         f(&mut self.data);
         self.dirty = true;
+        self.collab_touched(label);
         self.regenerate(false);
         if !label.is_empty() {
             self.say(label, MsgKind::Success);
@@ -921,6 +928,9 @@ impl App {
     }
 
     pub fn do_undo(&mut self) {
+        if self.collab_undo(false) {
+            return;
+        }
         if self.in_asm() {
             self.asm_undo(false);
             return;
@@ -941,6 +951,9 @@ impl App {
     }
 
     pub fn do_redo(&mut self) {
+        if self.collab_undo(true) {
+            return;
+        }
         if self.in_asm() {
             self.asm_undo(true);
             return;
@@ -1122,6 +1135,9 @@ impl App {
                 return;
             }
             _ => {}
+        }
+        if !self.collab_may_edit(id, false) {
+            return;
         }
         let name = f.name.clone();
         self.editor = Some(Editor { feature: f, is_new: false, index: idx, pick: None, preview: true, separate: false, verify: false, paused: false });
@@ -2971,6 +2987,10 @@ impl App {
     }
 
     fn save_to(&mut self, kind: creo::SaveKind, p: PathBuf) {
+        // a copy on the own disk is an export of the shared project
+        if !self.collab_may_export() {
+            return;
+        }
         match kind {
             creo::SaveKind::Part => self.save_part_to(p),
             creo::SaveKind::Assembly => self.asm_save_to(p),

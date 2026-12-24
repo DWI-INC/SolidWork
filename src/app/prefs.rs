@@ -78,6 +78,9 @@ impl App {
         if let Ok(s) = serde_json::to_string(&self.input.prefs) {
             set("input", s);
         }
+        if let Some(s) = self.collab.prefs_json() {
+            set("collab", s);
+        }
         set("print3d", self.print.to_json());
         set("cnc", self.cnc.to_json());
         // the board kept between sessions is the first window's; others ask to save theirs
@@ -111,6 +114,9 @@ impl App {
         }
         if let Some(p) = get("input").and_then(|s| navinput::InputPrefs::from_json(&s)) {
             self.input.prefs = p;
+        }
+        if let Some(s) = get("collab") {
+            self.collab.load_json(&s);
         }
         if let Some(s) = get("print3d") {
             self.print.load_json(&s);

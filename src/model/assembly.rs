@@ -139,6 +139,13 @@ impl AsmRef {
             AsmRef::Surface { comp, .. } | AsmRef::Plane { comp, .. } | AsmRef::Axis { comp, .. } | AsmRef::Point { comp, .. } | AsmRef::Contact { comp, .. } | AsmRef::Edge { comp, .. } => Some(comp),
         }
     }
+    /// The same reference on another component.
+    pub fn set_comp(&mut self, id: u64) {
+        match self {
+            AsmRef::AsmPlane(_) => {}
+            AsmRef::Surface { comp, .. } | AsmRef::Plane { comp, .. } | AsmRef::Axis { comp, .. } | AsmRef::Point { comp, .. } | AsmRef::Contact { comp, .. } | AsmRef::Edge { comp, .. } => *comp = id,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -218,6 +225,10 @@ pub struct PartEntry {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AssemblyData {
+    /// globally unique id of this document, kept when it is renamed or copied into an assembly
+    /// (empty until it takes part in a collaboration session)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub uid: String,
     pub name: String,
     /// assembly datums ASM_RIGHT, ASM_TOP, ASM_FRONT and ASM_DEF_CSYS
     pub skeleton: ModelData,
@@ -237,7 +248,7 @@ pub struct AssemblyData {
 
 impl AssemblyData {
     pub fn new(name: &str) -> AssemblyData {
-        AssemblyData { name: name.into(), skeleton: skeleton(name), parts: vec![], components: vec![], next_id: FIRST_COMPONENT_ID, wiring: Default::default(), mechanism: Default::default(), welds: Default::default() }
+        AssemblyData { uid: String::new(), name: name.into(), skeleton: skeleton(name), parts: vec![], components: vec![], next_id: FIRST_COMPONENT_ID, wiring: Default::default(), mechanism: Default::default(), welds: Default::default() }
     }
     pub fn part(&self, name: &str) -> Option<&PartEntry> {
         self.parts.iter().find(|p| p.data.name == name)

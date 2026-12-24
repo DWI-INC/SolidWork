@@ -3,6 +3,10 @@
 ## Unreleased (on release/1.4.0-beta.1, uncommitted)
 
 ### Added
+* Zusammenarbeit (`collab`, `app::collab`): several people work on one project at the same time over the
+  local network, each in a SolidWork of their own. Host from the window or with `solidwork --serve`,
+  roles and responsibilities, locks, conflicts, tasks, chat, speech, annotations, reviews, versions and
+  branches. No internet, cloud or account. See docs/COLLABORATION.md.
 * Default keys for the features that had none: D Drehen, Z Zug-KE, V Verbund, B Bohrung, F Fase,
   H Schale, N Schräge, L Rippe, M Muster, G Spiegeln, E Ebene, A Achse, K Koordinatensystem (beside
   S Skizze, X Profil, R Rundung). Tooltips and menus show them; all can be changed in Einstellungen.

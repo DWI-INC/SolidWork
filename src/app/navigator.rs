@@ -298,6 +298,7 @@ impl App {
                             );
                         }
                         row_rects.push((r.rect, Some(f.id)));
+                        self.collab_mark(ui, r.rect, f.id, false);
                         if let Some(e) = exp {
                             if e.clicked() {
                                 if !self.expanded.remove(&f.id) {

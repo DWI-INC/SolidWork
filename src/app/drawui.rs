@@ -290,6 +290,9 @@ impl App {
 
     /// Datei ▸ PDF / DXF / SVG: asks where in SolidWork's explorer, then writes.
     pub fn export_drawing(&mut self, kind: &str) {
+        if !self.collab_may_export() {
+            return;
+        }
         let Some(d) = &self.drw else { return };
         let name = d.data.name.to_lowercase();
         let dir = self.save_dir(d.path.as_ref());
@@ -707,11 +710,13 @@ impl App {
                 .frame(egui::Frame::NONE.fill(Color32::WHITE).inner_margin(egui::Margin::same(4)))
                 .show(ctx, |ui| self.drawing_tree(ui));
         }
+        self.collab_panel(ctx);
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| self.drawing_canvas(ui));
         self.file_menu_ui(ctx);
         self.drawing_dialogs(ctx);
         self.dialogs(ctx);
         self.new_dialogs(ctx);
+        self.collab_windows(ctx);
     }
 
     fn drawing_shortcuts(&mut self, ctx: &egui::Context) {
@@ -791,6 +796,7 @@ impl App {
                 }
                 if let Some((s, n, sc, size, ty, name, sel)) = info {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.collab_status(ui);
                         ui.spacing_mut().item_spacing.x = 12.0;
                         for t in [
                             format!("{} ausgewählt", sel),

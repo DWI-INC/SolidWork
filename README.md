@@ -435,6 +435,7 @@ The solvers and numerical exports use 64-bit floating point (about 15–16 signi
 
 - In *Slicer*, select the printer, filament and print profile. Step through the sliced layers to inspect walls, infill and supports before exporting G-code.
 - In *CNC*, set the machine, stock and work origin. Play back the toolpaths to see the remaining stock and inspect any reported collisions before exporting NC code.
+- **Zusammenarbeit**: several people work on one project at the same time over the local network, with roles, locks, tasks, chat, speech, reviews and branches; no internet or account ([docs/COLLABORATION.md](docs/COLLABORATION.md)).
 - In *Formenbau* (also Datei ▸ Neu ▸ Fertigung ▸ Formenbau), take the open part (or a part, STEP or STL file) as reference model, set the shrinkage (isotropic or per axis) and the workpiece allowance, and pick the pull direction. The draft analysis colours every face by its draft and marks undercuts; the parting line follows the outer silhouette and the parting surface runs through it to the workpiece edge. Sprue, runner, gate and cooling bores are optional. *Volumen teilen* splits the workpiece minus part and feed system into cavity and core (on a worker thread), *Form öffnen* moves the halves apart, and both halves export as STL or STEP.
 
 | FDM layer preview | CNC stock simulation |
@@ -549,6 +550,8 @@ src/cam      CNC: tools, machines, materials, height-field stock, toolpaths, sim
 src/pcb      printed circuit boards: symbols, footprints, schematic (netlist, ERC, hierarchy),
              board (ratsnest, zones), DRC, autorouter and interactive routing helpers, Gerber /
              Excellon / IPC-2581 / pick-and-place, KiCad s-expression files, 3D part models
+src/collab   working together over the local network: host, sync, permissions, speech
+             (docs/COLLABORATION.md)
 src/mcp.rs   MCP server for AI assistants (stdio JSON-RPC, tools over model/regen/export)
 ```
 

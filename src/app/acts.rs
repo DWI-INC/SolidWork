@@ -167,6 +167,8 @@ impl App {
             UiBigger => egui::gui_zoom::zoom_in(ctx),
             UiSmaller => egui::gui_zoom::zoom_out(ctx),
             UiReset => ctx.set_zoom_factor(1.0),
+            CollabSide => self.collab_toggle(),
+            CollabMic => self.collab_mic(),
             Search => self.creo.search = Some(String::new()),
             // ⌃V standing for ⌘V: only the window layer can read the clipboard
             SkPaste => ctx.send_viewport_cmd(ViewportCommand::RequestPaste),

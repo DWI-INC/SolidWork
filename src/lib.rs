@@ -2,6 +2,7 @@
 pub mod app;
 pub mod apps;
 pub mod cam;
+pub mod collab;
 pub mod draft;
 pub mod eng;
 pub mod filetypes;
