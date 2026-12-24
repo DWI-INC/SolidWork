@@ -73,7 +73,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>SolidWork verwendet das Mikrofon nur für Gespräche in einer Zusammenarbeit und nur, wenn du es dort einschaltest. Es wird nichts aufgezeichnet.</string>
-  <key>NSLocalNetworkUsageDescription</key><string>SolidWork sucht und verbindet Sitzungen der Zusammenarbeit im lokalen Netzwerk.</string>
+  <key>NSCameraUsageDescription</key><string>SolidWork zeigt das Bild einer USB-Kamera, die du als Maschinenkamera einrichtest. Es bleibt auf diesem Mac.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>SolidWork sucht und verbindet Sitzungen der Zusammenarbeit im lokalen Netzwerk und zeigt die Drucker, Maschinen und Kameras, deren Adresse du einträgst.</string>
   <key>NSBonjourServices</key><array><string>_solidwork._udp</string></array>
   <key>UTExportedTypeDeclarations</key><array>$UTIS</array>
   <key>CFBundleDocumentTypes</key><array>$DOCTYPES</array>

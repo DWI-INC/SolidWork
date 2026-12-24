@@ -524,6 +524,13 @@ impl App {
             }
             return;
         }
+        // FREO_DEMO=cams[:<view>] shows the Maschinenkameras (see `cams_demo`)
+        if scene == "cams" || scene.starts_with("cams:") {
+            self.data = bracket();
+            self.regenerate(false);
+            self.fit_pending = true;
+            return self.cams_demo(scene.strip_prefix("cams:").unwrap_or(""));
+        }
         // FREO_DEMO=print:<view> slices the bracket and shows the 3D-Druck preview
         if let Some(which) = scene.strip_prefix("print:") {
             self.data = bracket();
@@ -649,7 +656,7 @@ impl App {
                 self.go_home();
             }
             "settings" => self.open_settings(None),
-            // FREO_DEMO=settings:<keys|clash|mouse|pad|keyboard>: a page of the Einstellungen
+            // FREO_DEMO=settings:<keys|clash|mouse|pad|keyboard|cams>: a page of the Einstellungen
             s if s.starts_with("settings:") => {
                 use super::keymap::{pressed, Act};
                 use super::settings::SetPage;
@@ -657,6 +664,7 @@ impl App {
                     "mouse" => SetPage::Mouse,
                     "pad" => SetPage::Pad,
                     "keyboard" => SetPage::Keyboard,
+                    "cams" => SetPage::Cams,
                     _ => SetPage::Keys,
                 };
                 self.open_settings(Some(page));
@@ -1933,6 +1941,7 @@ pub fn icon_sheet(ctx: &egui::Context) {
         DatumFeature,
         SurfFinish,
         DimTol,
+        MachineCam,
         PrPrinter,
         PrSlice,
         PrLayFlat,

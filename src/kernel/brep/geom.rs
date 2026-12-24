@@ -532,7 +532,7 @@ impl Surface {
             }
             Surface::Nurbs(n) => {
                 let (u, v, _, _) = n.closest(p);
-                Proj { uv: V2::new(u, v), u_free: false }
+                Proj { uv: V2::new(u, v), u_free: at_pole(n, v, p) }
             }
         }
     }
@@ -543,7 +543,7 @@ impl Surface {
         if let Surface::Nurbs(n) = self {
             let (u, v, _, d) = n.closest_from(p, near);
             if d <= 1e-6 {
-                return Proj { uv: V2::new(u, v), u_free: false };
+                return Proj { uv: V2::new(u, v), u_free: at_pole(n, v, p) };
             }
         }
         self.project(p)
@@ -744,6 +744,16 @@ impl Surface {
             }
         }
     }
+}
+
+/// Whether p, projected to v, is a point where the whole of u runs together.
+fn at_pole(n: &NurbsSurface, v: f64, p: V3) -> bool {
+    let (a, b) = n.domain().1;
+    let near = |e: f64| (v - e).abs() <= 1e-3 * (b - a);
+    if !near(a) && !near(b) {
+        return false;
+    }
+    n.poles_v().iter().flatten().any(|q| q.distance(p) <= 1e-7 * (1.0 + p.length()))
 }
 
 /// A knot vector of degree 1 on [0, 1] with two controls (used for straight directions).

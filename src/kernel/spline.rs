@@ -19,6 +19,36 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 // Knot vectors and basis functions
 // =============================================================================================
 
+/// A small table of rows, on the stack while it has at most N entries: splines are evaluated
+/// millions of times, and fetching memory each time would take longer than the arithmetic.
+pub struct Table<T, const N: usize> {
+    width: usize,
+    small: [T; N],
+    large: Vec<T>,
+}
+
+impl<T: Copy + Default, const N: usize> Table<T, N> {
+    fn new(rows: usize, width: usize) -> Self {
+        let n = rows * width;
+        Table { width, small: [T::default(); N], large: if n > N { vec![T::default(); n] } else { vec![] } }
+    }
+}
+
+impl<T, const N: usize> std::ops::Index<usize> for Table<T, N> {
+    type Output = [T];
+    fn index(&self, row: usize) -> &[T] {
+        let all: &[T] = if self.large.is_empty() { &self.small } else { &self.large };
+        &all[row * self.width..(row + 1) * self.width]
+    }
+}
+
+impl<T, const N: usize> std::ops::IndexMut<usize> for Table<T, N> {
+    fn index_mut(&mut self, row: usize) -> &mut [T] {
+        let all: &mut [T] = if self.large.is_empty() { &mut self.small } else { &mut self.large };
+        &mut all[row * self.width..(row + 1) * self.width]
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KnotVector {
     degree: usize,
@@ -167,16 +197,16 @@ impl KnotVector {
 
     /// The non-zero basis functions at t and their derivatives up to order `nd`:
     /// ders[k][j] is the k-th derivative of N_{span−p+j} (A2.3).
-    pub fn ders_basis(&self, span: usize, t: f64, nd: usize) -> Vec<Vec<f64>> {
+    pub fn ders_basis(&self, span: usize, t: f64, nd: usize) -> Table<f64, 24> {
         let p = self.degree;
         let u = &self.knots;
-        let mut ndu = vec![vec![0.0; p + 1]; p + 1];
-        let mut left = vec![0.0; p + 1];
-        let mut right = vec![0.0; p + 1];
+        let mut ndu = Table::<f64, 36>::new(p + 1, p + 1);
+        let mut ends = Table::<f64, 12>::new(2, p + 1);
         ndu[0][0] = 1.0;
         for j in 1..=p {
-            left[j] = t - u[span + 1 - j];
-            right[j] = u[span + j] - t;
+            ends[0][j] = t - u[span + 1 - j];
+            ends[1][j] = u[span + j] - t;
+            let (left, right) = (&ends[0], &ends[1]);
             let mut saved = 0.0;
             for r in 0..j {
                 ndu[j][r] = right[r + 1] + left[j - r];
@@ -186,12 +216,12 @@ impl KnotVector {
             }
             ndu[j][j] = saved;
         }
-        let mut ders = vec![vec![0.0; p + 1]; nd + 1];
+        let mut ders = Table::new(nd + 1, p + 1);
         for j in 0..=p {
             ders[0][j] = ndu[j][p];
         }
         let div = |a: f64, b: f64| if b == 0.0 { 0.0 } else { a / b };
-        let mut a = vec![vec![0.0; p + 1]; 2];
+        let mut a = Table::<f64, 12>::new(2, p + 1);
         for r in 0..=p {
             let (mut s1, mut s2) = (0usize, 1usize);
             a[0][0] = 1.0;
@@ -234,7 +264,9 @@ impl KnotVector {
         let t = t.clamp(a, b);
         let span = if t == b { self.knots.partition_point(|k| *k < b) - 1 } else { self.knots.partition_point(|k| *k <= t).saturating_sub(1).clamp(self.degree, self.count - 1) };
         let first = span - self.degree;
-        let mut work: Vec<_> = (first..=span).map(&mut control).collect();
+        let mut work = Table::<DVec4, 6>::new(1, self.degree + 1);
+        let work = &mut work[0];
+        work.iter_mut().zip(first..=span).for_each(|(w, i)| *w = control(i));
         for level in 1..=self.degree {
             for j in (level..=self.degree).rev() {
                 let i = first + j;
@@ -1240,8 +1272,10 @@ impl NurbsSurface {
         p.truncate() / p.w
     }
 
-    /// Partial derivatives: skl[k][l] = ∂^(k+l) S / ∂u^k ∂v^l for k + l ≤ d (A3.6, A4.4).
-    pub fn derivs(&self, u: f64, v: f64, d: usize) -> Vec<Vec<V3>> {
+    /// Partial derivatives: skl[k][l] = ∂^(k+l) S / ∂u^k ∂v^l for k + l ≤ d, d at most 2
+    /// (A3.6, A4.4).
+    pub fn derivs(&self, u: f64, v: f64, d: usize) -> [[V3; 3]; 3] {
+        assert!(d <= 2);
         let ((u0, u1), (v0, v1)) = self.domain();
         let (u, v) = (u.clamp(u0, u1), v.clamp(v0, v1));
         let (p, q) = (self.u.degree, self.v.degree);
@@ -1249,9 +1283,10 @@ impl NurbsSurface {
         let sv = self.v.find_span(v);
         let nu = self.u.ders_basis(su, u, d);
         let nv = self.v.ders_basis(sv, v, d);
-        let mut aw = vec![vec![DVec4::ZERO; d + 1]; d + 1];
+        let mut aw = [[DVec4::ZERO; 3]; 3];
         for k in 0..=d.min(p) {
-            let mut temp = vec![DVec4::ZERO; q + 1];
+            let mut temp = Table::<DVec4, 6>::new(1, q + 1);
+            let temp = &mut temp[0];
             for s in 0..=q {
                 for r in 0..=p {
                     temp[s] += self.points[(su - p + r) * self.v.count + sv - q + s] * nu[k][r];
@@ -1264,7 +1299,7 @@ impl NurbsSurface {
             }
         }
         let w = aw[0][0].w;
-        let mut skl = vec![vec![V3::ZERO; d + 1]; d + 1];
+        let mut skl = [[V3::ZERO; 3]; 3];
         for k in 0..=d {
             for l in 0..=d - k {
                 let mut val = aw[k][l].truncate();
@@ -1334,6 +1369,31 @@ impl NurbsSurface {
         let (uc, vc) = (self.u.count, self.v.count);
         let pts = (0..vc).flat_map(|j| (0..uc).map(move |i| (i, j))).map(|(i, j)| self.points[i * vc + j]).collect();
         NurbsSurface::from_raw(self.v.clone(), self.u.clone(), pts)
+    }
+
+    /// The point the surface runs together in at the start and at the end of v, where it does
+    /// (as at the tip of a cone): u means nothing there.
+    pub fn poles_v(&self) -> [Option<V3>; 2] {
+        let (uc, vc) = (self.u.count, self.v.count);
+        let at = |j: usize| {
+            let p = project(self.points[j]);
+            (1..uc).all(|i| project(self.points[i * vc + j]).distance(p) <= 1e-9 * (1.0 + p.length())).then_some(p)
+        };
+        if self.v.is_clamped() { [at(0), at(vc - 1)] } else { [None, None] }
+    }
+
+    /// Whether the surface runs together at an end of u and at none of v: it has to be swapped
+    /// to have its poles where those of the other surfaces are.
+    pub fn has_pole_in_u(&self) -> bool {
+        self.poles_v() == [None, None] && self.swapped().poles_v() != [None, None]
+    }
+
+    /// The same surface over [0, 1]² with a pole at an end of v rather than of u. Files give
+    /// any parameters (a fillet of 0.7 mm over 0.0007 of u), and steps and tolerances in the
+    /// parameters need to know their size. The normal turns over when `has_pole_in_u`.
+    pub fn conditioned(&self) -> NurbsSurface {
+        let s = if self.has_pole_in_u() { self.swapped() } else { self.clone() };
+        NurbsSurface { u: s.u.reparametrized(0.0, 1.0), v: s.v.reparametrized(0.0, 1.0), points: s.points }
     }
 
     /// The surface with u reversed (flips the normal).

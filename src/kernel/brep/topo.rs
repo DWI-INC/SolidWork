@@ -75,7 +75,8 @@ pub struct Body {
 pub const TOL: f64 = 1e-7;
 
 impl Body {
-    /// Adds the shells of another body that touches none of this one's (the caller checks).
+    /// Adds the shells of another body. They stay solids of their own, even where they touch
+    /// this one's (see `brep::lumps`).
     pub fn append(&mut self, o: &Body) {
         let (nv, ne, nc, nl) = (self.vertices.len(), self.edges.len(), self.coedges.len(), self.loops.len());
         self.vertices.extend(o.vertices.iter().cloned());
@@ -181,12 +182,17 @@ impl Body {
     /// (the next coedge starts there) unless the next one starts elsewhere in (u, v), as at a
     /// pole where one point of space spans a stretch of u.
     pub fn loop_uv(&self, f: usize, l: usize, opt: &TessOptions) -> Vec<(V2, V3)> {
+        self.loop_uv_by(f, l, &|_| *opt)
+    }
+
+    /// `loop_uv` with each edge sampled under its own settings.
+    pub fn loop_uv_by(&self, f: usize, l: usize, opt: &dyn Fn(usize) -> TessOptions) -> Vec<(V2, V3)> {
         let face = &self.faces[f];
         let mut runs: Vec<Vec<(V2, V3)>> = vec![];
         let mut near = face.hint;
         for &c in &self.loops[l].coedges {
             let ce = &self.coedges[c];
-            let params = self.coedge_params(c, opt);
+            let params = self.coedge_params(c, &opt(ce.edge));
             let pts: Vec<V3> = params.iter().map(|&t| self.edge_point(ce.edge, t)).collect();
             let uvs = pcurve_points(&face.surface, &ce.pcurve, &params, &pts, near);
             near = *uvs.last().unwrap_or(&near);

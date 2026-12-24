@@ -164,6 +164,7 @@ impl App {
             },
             Messages => self.windows.messages = !self.windows.messages,
             Slicer if !self.keys_taken() => self.print_open(),
+            MachineCams => self.cams_toggle(),
             UiBigger => egui::gui_zoom::zoom_in(ctx),
             UiSmaller => egui::gui_zoom::zoom_out(ctx),
             UiReset => ctx.set_zoom_factor(1.0),

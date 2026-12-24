@@ -50,6 +50,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 cpal = "0.18"
 unsafe-libopus = "0.1"
 sonora = "0.3"
+# Machine cameras (src/machcam): passwords go into the system's keychain (macOS Keychain, Windows
+# Credential Manager, Secret Service on Linux), never into settings.json
+keyring = "4.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 # 2D polygon booleans and offsets for the slicer (pure Rust)
 i_overlay = "9.1"
@@ -74,6 +77,19 @@ libc = "0.2"
 # Printables inside the 3D-Druck tab: the system web view (WebKit on macOS, WebView2 on Windows)
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 wry = { version = "0.57", default-features = false }
+
+# Machine cameras on macOS: H.264/H.265 by VideoToolbox, USB cameras by AVFoundation (bindings of the
+# objc2 family that wry and rfd already bring; no C toolchain, no codec library to ship)
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-video-toolbox = "0.3"
+objc2-av-foundation = { version = "0.3", features = ["objc2-core-media"] }
+dispatch2 = "0.3"
+block2 = "0.6"
 
 # Linux needs a windowing backend; macOS uses AppKit without extra features
 [target.'cfg(target_os = "linux")'.dependencies]

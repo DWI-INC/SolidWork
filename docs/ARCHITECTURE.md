@@ -42,4 +42,5 @@ matdb (filament records with provenance, spools) ─► recommend, physics input
 | `slicer::matdb` | filament database with provenance, measured import, spools, recommend |
 | `slicer::backend` | technology list, status, allowed outputs |
 | `slicer::resin` | MSLA masks, island / cup / trapped-resin checks, SL1 + PNG export |
+| `machcam` | machine cameras: adapters per maker, streams, keychain (see MACHINE_CAMERAS.md) |
 | `bin/solidwork-cli` | `mesh-check`, `resin` subcommands |

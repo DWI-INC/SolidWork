@@ -35,8 +35,8 @@
     },
     {
       "name": "Booleans",
-      "files": ["src/kernel/brep/boolean.rs", "src/kernel/csg.rs"],
-      "done": "exakt für analytische Flächen, Polygon-CSG als Rückfall",
+      "files": ["src/kernel/brep/boolean.rs", "src/kernel/brep/lumps.rs", "src/kernel/csg.rs"],
+      "done": "exakt für analytische Flächen, auch mit mehreren sich berührenden Körpern je Teil; Polygon-CSG als Rückfall",
       "tests": "tests/brep_boolean.rs",
       "open": "Freiformflächen, nicht-mannigfaltige Ergebnisse, Netze unveränderter Flächen wiederverwenden"
     },
@@ -49,10 +49,10 @@
     },
     {
       "name": "Rundungen und Fasen",
-      "files": ["src/kernel/brep/blend.rs"],
-      "done": "konstante Rundung und Fase an geraden und kreisförmigen Kanten exakt",
-      "tests": "tests/brep_boolean.rs",
-      "open": "Eckübergänge, variable und volle Rundungen, Kanten zwischen beliebigen Flächen"
+      "files": ["src/kernel/brep/blend.rs", "src/kernel/brep/blendnet.rs"],
+      "done": "konstante Rundung und Fase an geraden und kreisförmigen Kanten exakt; Rundungen, die sich treffen: Kugelecke, Gehrung, tangentialer Übergang",
+      "tests": "tests/exact_rounds.rs, tests/brep_boolean.rs",
+      "open": "Ecken mit verschiedenen Radien oder aus Innen- und Außenkanten, Eckfase, variable und volle Rundungen, Kanten zwischen beliebigen Flächen"
     },
     {
       "name": "Versatz, Schale, Schräge",
@@ -84,9 +84,9 @@
     {
       "name": "CAD-Import und -Export",
       "files": ["src/model/step_import.rs", "src/model/step_import/exact.rs", "src/model/step_export.rs"],
-      "done": "STEP-Import als exakter Körper (Netz als Rückfall), STEP-Export mit exakten Flächen",
+      "done": "STEP-Import als exakter Körper, auch mehrere sich berührende (Netz als Rückfall), STEP-Export mit exakten Flächen",
       "tests": "tests/step_heal.rs, tests/step_exact.rs, tests/export_formats.rs",
-      "open": "mehrere sich berührende Körper exakt, IGES- und SAT-Flächen, AP242-PMI"
+      "open": "Export sich berührender Körper mit exakten Flächen, IGES- und SAT-Flächen, AP242-PMI"
     },
     {
       "name": "Direktmodellierung, Blech, Flächen",

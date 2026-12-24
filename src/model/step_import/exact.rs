@@ -5,7 +5,7 @@
 use super::*;
 use crate::kernel::brep::geom::{Curve as KCurve, Surface};
 use crate::kernel::brep::heal::{sew, HealReport, LooseEdge, LooseFace};
-use crate::kernel::brep::{query, tess, Body};
+use crate::kernel::brep::{lumps, query, tess, Body};
 
 /// The largest gap closed between the faces of a file, in mm.
 const MAX_GAP: f64 = 1e-2;
@@ -17,63 +17,44 @@ pub(super) struct Solids {
     report: HealReport,
     /// faces read so far; a face's tag is its number in the file's order
     count: u32,
-    /// why the file has no exact body
-    fault: Option<String>,
+    /// solids read so far, each counted once
+    solids: usize,
+    /// why the file has no exact body, and the solid it is about
+    fault: Option<(usize, String)>,
 }
 
 impl Solids {
     /// Reads one solid at each of its placements.
     pub(super) fn add(&mut self, r: &Reader, faces: &[(u64, bool)], places: &[Xform], diag: f64) {
         let first = self.count;
+        self.solids += 1;
         self.count += (faces.len() * places.len()) as u32;
         if self.fault.is_some() {
             return;
         }
         if let Err(e) = self.solid(r, faces, places, diag, first) {
-            self.fault = Some(e);
+            self.fault = Some((self.solids, e));
         }
     }
 
     fn solid(&mut self, r: &Reader, faces: &[(u64, bool)], places: &[Xform], diag: f64, first: u32) -> Result<(), String> {
         let read = faces
             .iter()
-            .map(|&(id, same)| {
+            .enumerate()
+            .map(|(k, &(id, same))| {
                 let mut f = r.loose_face(id).map_err(|e| format!("Fläche #{id}: {e}"))?;
                 if !same {
                     turn(&mut f);
                 }
+                f.tag = k as u32;
                 Ok(f)
             })
             .collect::<Result<Vec<_>, String>>()?;
+        let (body, rep) = sew_solid(&read, diag)?;
         for (i, x) in places.iter().enumerate() {
-            let rigid = (x.m.transpose() * x.m).abs_diff_eq(DMat3::IDENTITY, 1e-9) && !x.is_mirror();
-            if !rigid {
-                return Err("ein gespiegelter oder skalierter Einbau".into());
-            }
-            let placed = read
-                .iter()
-                .enumerate()
-                .map(|(k, f)| {
-                    let edge = |e: &LooseEdge| LooseEdge { curve: e.curve.mapped(&|p| x.point(p), &|v| x.vector(v)), ..*e };
-                    Some(LooseFace {
-                        surface: f.surface.transformed(x)?,
-                        sense: f.sense,
-                        loops: f.loops.iter().map(|l| l.iter().map(edge).collect()).collect(),
-                        tag: first + (i * faces.len() + k) as u32,
-                    })
-                })
-                .collect::<Option<Vec<_>>>()
-                .ok_or("eine Fläche lässt sich nicht platzieren")?;
-            let (body, rep) = sew_solid(&placed, diag)?;
-            // solids that touch are one part only after a union, which the file does not ask for
-            let b = query::bbox(&body);
-            let clear = |o: &Body| {
-                let o = query::bbox(o);
-                (0..3).any(|k| b.min[k] > o.max[k] + MAX_GAP || o.min[k] > b.max[k] + MAX_GAP)
-            };
-            if !self.bodies.iter().all(clear) {
-                return Err("mehrere Volumenkörper, die sich berühren oder ineinander liegen".into());
-            }
+            let placed = if x.is_mirror() { query::mirrored(&body, x.m, x.t) } else { query::transformed(&body, x.m, x.t) };
+            let mut placed = placed.ok_or("ein skalierter Einbau")?;
+            placed.faces.iter_mut().for_each(|f| f.tag += first + (i * faces.len()) as u32);
             self.report.gap = self.report.gap.max(rep.gap);
             self.report.volume += rep.volume;
             self.report.dropped += rep.dropped;
@@ -81,19 +62,39 @@ impl Solids {
             self.report.turned += rep.turned;
             self.report.refitted += rep.refitted;
             self.report.off_surface = self.report.off_surface.max(rep.off_surface);
-            self.bodies.push(body);
+            self.bodies.push(placed);
         }
         Ok(())
+    }
+
+    /// All solids in one body. They may touch or lie in one another, as long as the kernel
+    /// still finds the same solids in it (`brep::lumps`).
+    fn together(&self) -> Result<(Body, usize), String> {
+        let mut body = Body::default();
+        let mut own = vec![];
+        for b in &self.bodies {
+            let base = body.faces.len();
+            own.extend(lumps::lumps(b)?.into_iter().map(|l| l.faces.into_iter().map(|f| f + base).collect::<Vec<_>>()));
+            body.append(b);
+        }
+        let found = lumps::lumps(&body)?;
+        if !found.iter().map(|l| &l.faces).eq(&own) {
+            return Err("die Hohlräume der Körper lassen sich nicht zuordnen".into());
+        }
+        Ok((body, own.len()))
     }
 
     /// The body of the whole file and what to say about it. Faces the mesh reader had to skip
     /// are filled in from the body.
     pub(super) fn finish(self, faces: &mut Vec<FaceMesh>, skipped: &mut usize) -> (Option<Body>, String) {
-        if let Some(e) = self.fault {
-            return (None, format!("nur als Netz: {e}"));
+        if let Some((n, e)) = self.fault {
+            let which = if self.solids > 1 { format!("Körper {n} von {}: ", self.solids) } else { String::new() };
+            return (None, format!("nur als Netz: {which}{e}"));
         }
-        let mut body = Body::default();
-        self.bodies.iter().for_each(|b| body.append(b));
+        let (body, solids) = match self.together() {
+            Ok(b) => b,
+            Err(e) => return (None, format!("nur als Netz: {e}")),
+        };
         if body.faces.is_empty() {
             return (None, "nur als Netz: keine Fläche gelesen".into());
         }
@@ -125,7 +126,7 @@ impl Solids {
         }
         *faces = own;
         *skipped = 0;
-        let mut note = "exakter Volumenkörper".to_string();
+        let mut note = if solids == 1 { "exakter Volumenkörper".to_string() } else { format!("{solids} exakte Volumenkörper") };
         let r = &self.report;
         if r.gap > 1e-4 {
             note.push_str(&format!(", Lücken bis {:.4} mm geschlossen", r.gap));
@@ -217,9 +218,17 @@ impl Reader<'_> {
         }
         let pts: Vec<V3> = loops.iter().flatten().flat_map(|e: &LooseEdge| (0..8).map(|k| e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 8.0))).collect();
         let surface = exact_surface(&surf, &pts).ok_or_else(|| format!("Fläche{} nicht exakt darstellbar", pts.first().map(|p| format!(" bei {}", at(*p))).unwrap_or_default()))?;
+        let surface = match surface {
+            Surface::Nurbs(n) => Surface::Nurbs(n.conditioned()),
+            s => s,
+        };
         // a swept or turned surface may run its parameters the other way than the file's
         let mut agree = 0.0;
-        let other = matches!(surf, Surf::Revol { .. } | Surf::Extru { .. });
+        let other = match &surf {
+            Surf::Revol { .. } | Surf::Extru { .. } => true,
+            Surf::Spline(n) => n.has_pole_in_u(),
+            _ => false,
+        };
         for p in pts.iter().filter(|_| other) {
             let (u, v) = surf.project(*p, None);
             let q = surface.project(*p).uv;
@@ -279,6 +288,7 @@ impl Reader<'_> {
                 LooseEdge { curve, t0, t1: if sense { t0 + turn } else { t0 - turn } }
             }
             Curve::Spline(n) => {
+                let n = n.reparametrized(0.0, 1.0);
                 let (d0, d1) = n.domain();
                 let ring = n.eval(d0).distance(n.eval(d1)) <= MAX_GAP;
                 let curve = KCurve::Nurbs(n);

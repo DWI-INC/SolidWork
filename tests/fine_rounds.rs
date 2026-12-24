@@ -1,11 +1,11 @@
 //! Feine Rundungen: Rundungen über Kanten, die sich in einer Ecke unter einem Winkel treffen,
 //! werden auf Gehrung geschnitten statt eckig zu enden (vorher blieben Keile und Kerben in den
-//! Ecken stehen), und der Rundungsbogen hat 48 statt 15 Facetten.
+//! Ecken stehen), und der Rundungsbogen hat 48 statt 16 Facetten (15 am Polygonkörper).
 //! Referenz: das entfernte Volumen eines auf Gehrung gezogenen Profils ist Profilfläche ×
 //! Länge der Schwerpunktbahn (Pappus für Prismen mit Gehrung, exakt); Profilfläche und
 //! Schwerpunkt aus dem facettierten Bogen.
 
-use freo::kernel::builders::{ROUND_SEGMENTS, ROUND_SEGMENTS_FINE};
+use freo::kernel::builders::ROUND_SEGMENTS_FINE;
 use freo::kernel::csg::signed_volume;
 use freo::model::features::*;
 use freo::model::regen;
@@ -110,14 +110,15 @@ fn mitred_rounds_remove_the_exact_volume() {
 }
 
 #[test]
-fn without_fine_rounds_the_corners_keep_wedges() {
-    // control: square ends leave a wedge of material standing in each of the six corners
+fn rounds_on_the_exact_solid_are_mitred_without_the_option() {
+    // the exact corner needs no option; its arcs have 16 facets to a right angle
     let (_, r) = rounded(false);
-    let (area, delta) = profile(ROUND_SEGMENTS);
+    assert!(r.exact_booleans.contains(&11), "{:?}", r.exact_booleans);
+    let (area, delta) = profile(16);
     let apothem = R_HEX * (30f64).to_radians().cos();
     let exact = area * 12.0 * (apothem + delta) * (30f64).to_radians().tan();
     let got = removed(&r);
-    assert!(got < exact - 1e-3, "standard rounds remove {got}, mitred {exact}");
+    assert!((got - exact).abs() < 1e-7 * PLATE, "standard rounds remove {got}, mitred {exact}");
 }
 
 #[test]

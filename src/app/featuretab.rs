@@ -1116,7 +1116,7 @@ impl App {
                     group(ui, "Qualität", |ui| {
                         stack(ui, |ui| {
                             let r = small(ui, Icon::MoRound, "Feine Rundungen", true, d.fine).on_hover_text(
-                                "Feinere Rundungsflächen (48 statt 15 Facetten); wo sich zwei gerundete Kanten eines Satzes in einer Ecke treffen, werden die Rundungen auf Gehrung geschnitten statt eckig zu enden",
+                                "Feinere Rundungsflächen (48 statt 16 Facetten); wo sich zwei gerundete Kanten eines Satzes in einer Ecke treffen, werden die Rundungen auf Gehrung geschnitten statt eckig zu enden",
                             );
                             if r.clicked() {
                                 d.fine = !d.fine;

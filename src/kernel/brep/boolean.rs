@@ -21,6 +21,7 @@
 //! fall back to the polygon kernel.
 
 use super::geom::{Curve, Surface, TessOptions};
+use super::lumps::by_lumps;
 use super::query::BodyTree;
 use crate::kernel::bvh::TriangleTree;
 use crate::kernel::csg::CPolygon;
@@ -48,6 +49,14 @@ struct Side<'a> {
     bbox: BBox,
     slack: f64,
     edge_faces: Vec<Vec<usize>>,
+    /// for each of them, whether the face runs along the edge's direction
+    edge_ways: Vec<Vec<bool>>,
+    /// the boxes of the edges' sample points
+    edge_boxes: Vec<BBox>,
+    /// how far each face's part of the mesh in `coarse` may lie from it
+    sag: Vec<f64>,
+    /// the faces meshed again with smaller steps (`refine_near`)
+    fine_faces: Vec<bool>,
     /// containment: the face meshes, and a finer tessellation for points close to them
     coarse: TriangleTree,
     tri_face: Vec<u32>,
@@ -69,64 +78,84 @@ fn edge_params(b: &Body, e: usize, opt: &TessOptions) -> Vec<f64> {
     s
 }
 
+/// The faces `ids` of a body, each as a trimmed face on its mesh with steps of `opt`, with the
+/// mesh's box and polygons (in parallel).
+fn mesh_faces(body: &Body, edge_faces: &[Vec<usize>], ids: &[usize], opt: &TessOptions) -> Vec<(Option<TrimmedFace>, BBox, Vec<CPolygon>)> {
+    // which edges each sample point lies on (bit-identical with the tessellation)
+    let mut on_edges: HashMap<(u64, u64, u64), Vec<usize>> = HashMap::new();
+    let mut near = vec![false; body.faces.len()];
+    ids.iter().for_each(|&f| near[f] = true);
+    for e in 0..body.edges.len() {
+        if !edge_faces[e].iter().any(|&f| near[f]) {
+            continue;
+        }
+        for t in edge_params(body, e, opt) {
+            let p = body.edge_point(e, t);
+            let v = on_edges.entry(bits(p)).or_default();
+            if !v.contains(&e) {
+                v.push(e);
+            }
+        }
+    }
+    let build_face = |fi: usize| {
+        let polys = face_polygons(body, fi, opt);
+        let mut idx: HashMap<(u64, u64, u64), u32> = HashMap::new();
+        let mut verts: Vec<V3> = vec![];
+        let mut tris: Vec<[u32; 3]> = vec![];
+        let mut bb = BBox::default();
+        for p in &polys {
+            let ids: Vec<u32> = p
+                .v
+                .iter()
+                .map(|v| {
+                    bb.add(v.p);
+                    *idx.entry(bits(v.p)).or_insert_with(|| {
+                        verts.push(v.p);
+                        (verts.len() - 1) as u32
+                    })
+                })
+                .collect();
+            for k in 1..ids.len().saturating_sub(1) {
+                if ids[0] != ids[k] && ids[k] != ids[k + 1] && ids[0] != ids[k + 1] {
+                    tris.push([ids[0], ids[k], ids[k + 1]]);
+                }
+            }
+        }
+        let neighbor = |a: V3, b: V3| -> Option<Surface> {
+            let (ea, eb) = (on_edges.get(&bits(a))?, on_edges.get(&bits(b))?);
+            let e = *ea.iter().find(|e| eb.contains(e))?;
+            let other = *edge_faces[e].iter().find(|&&g| g != fi).unwrap_or(&fi);
+            Some(body.faces[other].surface.clone())
+        };
+        (TrimmedFace::new(body.faces[fi].surface.clone(), verts, tris, &neighbor), bb, polys)
+    };
+    crate::kernel::par_map(ids, |&fi| build_face(fi))
+}
+
 impl<'a> Side<'a> {
     fn new(body: &'a Body, opt: &TessOptions, rel: f64) -> Result<Side<'a>, String> {
         let mut edge_faces = vec![vec![]; body.edges.len()];
+        let mut edge_ways = vec![vec![]; body.edges.len()];
         for (fi, f) in body.faces.iter().enumerate() {
             for &l in &f.loops {
                 for &c in &body.loops[l].coedges {
                     edge_faces[body.coedges[c].edge].push(fi);
+                    edge_ways[body.coedges[c].edge].push(body.coedges[c].fwd);
                 }
             }
         }
         if edge_faces.iter().any(|v| v.len() != 2) {
             return Err("Körper ist nicht geschlossen".into());
         }
-        // which edges each sample point lies on (bit-identical with the tessellation)
-        let mut on_edges: HashMap<(u64, u64, u64), Vec<usize>> = HashMap::new();
-        for e in 0..body.edges.len() {
-            for t in edge_params(body, e, opt) {
-                let v = on_edges.entry(bits(body.edge_point(e, t))).or_default();
-                if !v.contains(&e) {
-                    v.push(e);
-                }
-            }
-        }
-        // faces and the containment tree are independent: build them side by side
-        let build_face = |fi: usize| {
-            let polys = face_polygons(body, fi, opt);
-            let mut idx: HashMap<(u64, u64, u64), u32> = HashMap::new();
-            let mut verts: Vec<V3> = vec![];
-            let mut tris: Vec<[u32; 3]> = vec![];
-            let mut bb = BBox::default();
-            for p in &polys {
-                let ids: Vec<u32> = p
-                    .v
-                    .iter()
-                    .map(|v| {
-                        bb.add(v.p);
-                        *idx.entry(bits(v.p)).or_insert_with(|| {
-                            verts.push(v.p);
-                            (verts.len() - 1) as u32
-                        })
-                    })
-                    .collect();
-                for k in 1..ids.len().saturating_sub(1) {
-                    if ids[0] != ids[k] && ids[k] != ids[k + 1] && ids[0] != ids[k + 1] {
-                        tris.push([ids[0], ids[k], ids[k + 1]]);
-                    }
-                }
-            }
-            let neighbor = |a: V3, b: V3| -> Option<Surface> {
-                let (ea, eb) = (on_edges.get(&bits(a))?, on_edges.get(&bits(b))?);
-                let e = *ea.iter().find(|e| eb.contains(e))?;
-                let other = *edge_faces[e].iter().find(|&&g| g != fi).unwrap_or(&fi);
-                Some(body.faces[other].surface.clone())
-            };
-            (TrimmedFace::new(body.faces[fi].surface.clone(), verts, tris, &neighbor), bb, polys)
-        };
+        let edge_boxes = (0..body.edges.len())
+            .map(|e| {
+                let mut bb = BBox::default();
+                edge_params(body, e, opt).iter().for_each(|&t| bb.add(body.edge_point(e, t)));
+                bb
+            })
+            .collect();
         let ids: Vec<usize> = (0..body.faces.len()).collect();
-        let built = crate::kernel::par_map(&ids, |&fi| build_face(fi));
+        let built = mesh_faces(body, &edge_faces, &ids, opt);
         // the face meshes together are a closed mesh of the body (neighbours sample their
         // shared edges alike): the coarse containment test
         let all: Vec<CPolygon> = built.iter().flat_map(|b| b.2.iter().cloned()).collect();
@@ -139,8 +168,24 @@ impl<'a> Side<'a> {
             bbox.add(b.min);
             bbox.add(b.max);
         });
-        let slack = faces.iter().flatten().map(|t| t.slack).fold(0.0, f64::max);
-        Ok(Side { body, faces, boxes, bbox, slack, edge_faces, coarse, tri_face, fine: std::sync::OnceLock::new(), rel })
+        let sag: Vec<f64> = faces.iter().map(|t| t.as_ref().map_or(0.0, |t| t.slack)).collect();
+        let slack = sag.iter().copied().fold(0.0, f64::max);
+        let fine_faces = vec![false; body.faces.len()];
+        Ok(Side { body, faces, boxes, bbox, slack, edge_faces, edge_ways, edge_boxes, sag, fine_faces, coarse, tri_face, fine: std::sync::OnceLock::new(), rel })
+    }
+
+    /// Meshes the faces close to the box with the smaller steps of `opt`. The mesh for the
+    /// containment test stays as it is.
+    fn refine_near(&mut self, near: &BBox, opt: &TessOptions) {
+        let ids: Vec<usize> = (0..self.faces.len()).filter(|&f| self.faces[f].is_none() || self.boxes[f].intersects(near, 2.0 * self.sag[f])).collect();
+        for (&f, (face, bb, _)) in ids.iter().zip(mesh_faces(self.body, &self.edge_faces, &ids, opt)) {
+            if face.is_some() {
+                self.faces[f] = face;
+                self.boxes[f].add(bb.min);
+                self.boxes[f].add(bb.max);
+                self.fine_faces[f] = true;
+            }
+        }
     }
 
     /// Whether p is inside the body: on the coarse face meshes when p is clear of them by
@@ -149,10 +194,10 @@ impl<'a> Side<'a> {
         // the largest sag of the faces whose (sag-padded) box holds p: only they can lie
         // closer to p than their mesh does
         let near_sag = self
-            .faces
+            .sag
             .iter()
+            .copied()
             .zip(&self.boxes)
-            .filter_map(|(tf, b)| tf.as_ref().map(|t| (t.slack, b)))
             .filter(|(sl, b)| b.intersects(&BBox { min: p, max: p }, 2.0 * sl))
             .map(|(sl, _)| sl)
             .fold(0.0, f64::max);
@@ -340,13 +385,15 @@ struct FaceWork {
     surfs: Vec<Surface>,
     /// how many of `curves` are the face's own edges (the rest follow)
     own: usize,
-    /// index where the coincident faces' edges start
+    /// index where the other body's edges lying on the face start
     foreign: usize,
 }
 
 struct Ctx<'a> {
     sides: [Side<'a>; 2],
     opt: TessOptions,
+    /// the steps of the faces meshed again
+    fine: TessOptions,
     tol: f64,
     vtol: f64,
     curves: Vec<(usize, usize, FaceCurve)>,
@@ -354,11 +401,21 @@ struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
+    /// The steps face f of side s is meshed with.
+    fn steps(&self, s: usize, f: usize) -> &TessOptions {
+        if self.sides[s].fine_faces[f] {
+            &self.fine
+        } else {
+            &self.opt
+        }
+    }
+
     /// The curves lying on face f of side s.
     fn work(&self, s: usize, f: usize) -> FaceWork {
         let side = &self.sides[s];
         let other = &self.sides[1 - s];
         let face = &side.body.faces[f];
+        let opt = self.steps(s, f);
         let mut surfs = vec![face.surface.clone()];
         let mut curves = vec![];
         let mut seen = vec![];
@@ -369,7 +426,7 @@ impl<'a> Ctx<'a> {
                     continue; // a seam edge used twice by the face
                 }
                 seen.push(e);
-                let mut g = edge_curve_of(side.body, e, &self.opt);
+                let mut g = edge_curve_of(side.body, e, opt);
                 surfs.push(seam_safe(&face.surface, &side.body.faces[side.across(e, f)].surface, &g));
                 g.on = Some([0, surfs.len() - 1]);
                 curves.push(g);
@@ -401,14 +458,53 @@ impl<'a> Ctx<'a> {
                         continue;
                     }
                     theirs_seen.push(e);
-                    let mut g = edge_curve_of(ob, e, &self.opt);
+                    let mut g = edge_curve_of(ob, e, opt);
                     surfs.push(seam_safe(&face.surface, &ob.faces[other.across(e, theirs)].surface, &g));
                     g.on = Some([0, surfs.len() - 1]);
                     curves.push(g);
                 }
             }
         }
+        for (e, across) in self.edges_through(s, f) {
+            let g = edge_curve_of(other.body, e, opt);
+            surfs.push(across);
+            curves.push(GCurve { on: Some([0, surfs.len() - 1]), ..g });
+        }
         FaceWork { curves, surfs, own, foreign }
+    }
+
+    /// The edges of the other body that lie on the surface of face f of side s with their two
+    /// faces going off to either side of it, each with the surface of the steeper of the two.
+    /// There the other body's boundary passes through f along the rim of its faces, which
+    /// `face_face` leaves out as a mere touch (a hole centred on the edge of a plate, say: the
+    /// seams of its wall lie in the plate's side).
+    fn edges_through(&self, s: usize, f: usize) -> Vec<(usize, Surface)> {
+        let (side, other) = (&self.sides[s], &self.sides[1 - s]);
+        let (Some(tf), fbox) = (&side.faces[f], &side.boxes[f]) else { return vec![] };
+        let reach = tf.slack + self.tol;
+        if !other.bbox.intersects(fbox, reach + other.slack) {
+            return vec![];
+        }
+        let lies_on = |j: usize| self.coincident.contains(&if s == 0 { (f, j) } else { (j, f) });
+        let mut out = vec![];
+        for (e, ed) in other.body.edges.iter().enumerate() {
+            if !other.edge_boxes[e].intersects(fbox, reach) {
+                continue;
+            }
+            let at = |k: f64| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k);
+            if [0.0, 1.0, 0.5, 0.25, 0.75].iter().any(|&k| tf.field.value(at(k)).abs() > self.tol) || other.edge_faces[e].iter().any(|&j| lies_on(j)) {
+                continue;
+            }
+            // how steeply each of the edge's faces leaves the surface, and to which side
+            let (m, t) = (at(0.5), safe_norm(at(0.5 + 1e-4) - at(0.5 - 1e-4), V3::X));
+            let n = side.outward(f, m);
+            let rise: Vec<f64> = other.edge_faces[e].iter().zip(&other.edge_ways[e]).map(|(&j, &fwd)| other.outward(j, m).cross(if fwd { t } else { -t }).dot(n)).collect();
+            if rise.len() == 2 && rise[0] * rise[1] < -1e-9 {
+                let j = other.edge_faces[e][usize::from(rise[1].abs() > rise[0].abs())];
+                out.push((e, other.body.faces[j].surface.clone()));
+            }
+        }
+        out
     }
 
     /// Splits face f of side s into regions; their pieces go into `pieces`.
@@ -593,7 +689,7 @@ impl<'a> Ctx<'a> {
             cycles.push((cyc, poly, a));
         }
         // the face's own domain, to drop regions outside it
-        let dom: Vec<Vec<V2>> = face.loops.iter().map(|&l| side.body.loop_uv(f, l, &self.opt).into_iter().map(|q| q.0).collect()).collect();
+        let dom: Vec<Vec<V2>> = face.loops.iter().map(|&l| side.body.loop_uv(f, l, self.steps(s, f)).into_iter().map(|q| q.0).collect()).collect();
         let in_domain = |p: V2| {
             let mut k = 0;
             for l in &dom {
@@ -741,10 +837,24 @@ fn keeps(op: BoolOp, s: usize, at: Where) -> Option<bool> {
     }
 }
 
-/// The boolean `a op b` of two closed bodies.
+/// The boolean `a op b` of two closed bodies. Solids of a body that touch or lie in one another
+/// are treated one by one and stay solids of their own (`brep::lumps`).
 pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, String> {
     a.validate()?;
     b.validate()?;
+    let out = match by_lumps(a, b, op)? {
+        Some(out) => out,
+        None => simple(a, b, op)?,
+    };
+    if out.faces.is_empty() {
+        return Err("Ergebnis ist leer".into());
+    }
+    Ok(out)
+}
+
+/// The boolean of two valid bodies whose solids are apart from one another; empty when nothing
+/// is left.
+pub(super) fn simple(a: &Body, b: &Body, op: BoolOp) -> Result<Body, String> {
     // the scale of the tolerances: vertices and edge samples are close enough (faces bulging
     // past their edges change it by little; `query::bbox` samples every face at 1° instead)
     let rough = |b: &Body| {
@@ -762,18 +872,34 @@ pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, String> {
     both.add(bb.min);
     both.add(bb.max);
     let scale = both.diagonal().max(1e-9);
-    let opt = TessOptions::with_chord(2e-3 * scale, std::f64::consts::TAU / 48.0);
+    let steps = |n: f64| TessOptions::with_chord(2e-3 * scale, std::f64::consts::TAU / n);
+    let (opt, fine) = (steps(48.0), steps(192.0));
     let sides = [Side::new(a, &opt, 1e-4)?, Side::new(b, &opt, 1e-4)?];
     let tol = 1e-6 * (1.0 + scale);
-    let mut ctx = Ctx { sides, opt, tol, vtol: 1e-7 * (1.0 + scale), curves: vec![], coincident: vec![] };
-    for i in 0..a.faces.len() {
-        if ctx.sides[0].faces[i].is_none() {
-            return Err(format!("Fläche {i} ohne Netz"));
+    let mut ctx = Ctx { sides, opt, tol, fine, vtol: 1e-7 * (1.0 + scale), curves: vec![], coincident: vec![] };
+    // curve ends are looked for within the chord error of the faces' meshes: too far where a
+    // wall is no higher than that (copper let 0.01 mm into a board), so such a pair is refused
+    // and done again with a sixteenth of the error on the faces where the bodies meet
+    combine(&mut ctx, op).or_else(|e| {
+        let boxes = [ctx.sides[0].bbox, ctx.sides[1].bbox];
+        let reach = ctx.sides[0].slack.max(ctx.sides[1].slack) + tol;
+        for s in 0..2 {
+            let o = boxes[1 - s];
+            let pad = V3::splat(reach);
+            ctx.sides[s].refine_near(&BBox { min: o.min - pad, max: o.max + pad }, &fine);
         }
-    }
-    for j in 0..b.faces.len() {
-        if ctx.sides[1].faces[j].is_none() {
-            return Err(format!("Fläche {j} ohne Netz"));
+        combine(&mut ctx, op).map_err(|_| e)
+    })
+}
+
+/// The boolean of the two bodies prepared in `ctx`.
+fn combine(ctx: &mut Ctx, op: BoolOp) -> Result<Body, String> {
+    ctx.curves.clear();
+    ctx.coincident.clear();
+    let (a, b, tol) = (ctx.sides[0].body, ctx.sides[1].body, ctx.tol);
+    for side in &ctx.sides {
+        if let Some(f) = side.faces.iter().position(|f| f.is_none()) {
+            return Err(format!("Fläche {f} ohne Netz"));
         }
     }
     // the face pairs whose boxes meet, then their curves (in parallel, in pair order)
@@ -981,7 +1107,7 @@ pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, String> {
         let (va, vb) = piece_ends[&k];
         let mid = c.mid();
         let key = (va.min(vb), va.max(vb));
-        if let Some((_, e)) = by_ends.get(&key).and_then(|l| l.iter().find(|(m, _)| m.distance(mid) <= 1e-5 * (1.0 + scale)).copied()) {
+        if let Some((_, e)) = by_ends.get(&key).and_then(|l| l.iter().find(|(m, _)| m.distance(mid) <= 100.0 * vtol).copied()) {
             let fwd = out.edges[e].v0 == va && (va != vb || {
                 // a closed edge: compare directions near the start
                 let (cv, t0, _) = (&out.edges[e].curve, out.edges[e].t0, out.edges[e].t1);
@@ -1011,9 +1137,6 @@ pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, String> {
         }
         let n = ctx.sides[*s].outward(*f, r.inside);
         out.add_face(face.surface.clone(), r.inside, if *flip { -n } else { n }, face.tag, loops);
-    }
-    if out.faces.is_empty() {
-        return Err("Ergebnis ist leer".into());
     }
     split_shared_edges(&mut out);
     out.validate()?;
@@ -1111,6 +1234,52 @@ mod tests {
     /// plane faces with a round outer and a round inner boundary, where the faces' triangles
     /// stop short of the circle or run past it. A side that only touches a cylinder, or grazes
     /// it by a tenth, may be refused (the polygon kernel cuts then), but never comes out wrong.
+    /// Holes centred on the side and on the corner of a plate: the seams of the hole's wall lie
+    /// in the planes of the sides, so the sides are cut along edges of the drill.
+    #[test]
+    fn a_hole_centred_on_an_edge_or_a_corner() {
+        use super::super::primitives as prim;
+        let t = &mut TagAllocator::default();
+        let plate = prim::block(V3::ZERO, V3::new(24.0, 18.0, 1.0), t, 1).unwrap();
+        let disc = PI * 0.4 * 0.4;
+        for (x, y, part) in [(12.0, 18.0, 0.5), (12.0, 0.0, 0.5), (0.0, 9.0, 0.5), (24.0, 9.0, 0.5), (24.0, 18.0, 0.25), (0.0, 0.0, 0.25)] {
+            let drill = prim::cylinder(&Frame { origin: V3::new(x, y, -1.0), ..Frame::WORLD }, 0.4, 3.0, t, 3).unwrap();
+            for (op, want) in [(BoolOp::Subtract, 432.0 - part * disc), (BoolOp::Intersect, part * disc), (BoolOp::Union, 432.0 + (3.0 - part) * disc)] {
+                let r = boolean(&plate, &drill, op).unwrap_or_else(|e| panic!("({x}, {y}) {op:?}: {e}"));
+                r.validate().unwrap();
+                assert!((volume(&r) - want).abs() < 1e-7 * (1.0 + want), "({x}, {y}) {op:?}: {} vs {want}", volume(&r));
+            }
+        }
+    }
+
+    /// A board with copper let in 0.01 mm deep, drilled across the edge of the copper: the wall
+    /// cut is hardly higher than the chord error of the meshes the curves are looked for on.
+    #[test]
+    fn a_drill_across_a_wall_of_a_hundredth() {
+        use super::super::primitives as prim;
+        let t = &mut TagAllocator::default();
+        let at = |x: f64, y: f64, z: f64| Frame { origin: V3::new(x, y, z), ..Frame::WORLD };
+        let (r, deep) = (0.4, 0.01);
+        let board = prim::block(V3::ZERO, V3::new(24.0, 18.0, 1.0), t, 1).unwrap();
+        // a pad with round corners: x from 9 to 15, y from 8.24 to 9.76
+        let pad = prim::rounded_plate(&at(12.0, 9.0, 1.0 - deep), 6.0, 1.52, 0.7, 1.0, t, 2).unwrap();
+        let board = boolean(&board, &pad, BoolOp::Subtract).unwrap();
+        let v = volume(&board);
+        for (x, y) in [(12.0, 9.76), (11.3, 9.5), (12.4, 8.1), (12.0, 9.0), (14.8, 9.3), (9.2, 8.7), (15.0, 9.0), (4.0, 4.0)] {
+            let drill = prim::cylinder(&at(x, y, -1.0), r, 3.0, t, 3).unwrap();
+            let left = boolean(&board, &drill, BoolOp::Subtract).unwrap_or_else(|e| panic!("({x}, {y}): {e}"));
+            let out = boolean(&board, &drill, BoolOp::Intersect).unwrap_or_else(|e| panic!("({x}, {y}): {e}"));
+            assert!((volume(&left) + volume(&out) - v).abs() < 1e-7 * v, "({x}, {y})");
+            // over a straight side: the disc less its segment of the pad's depth
+            if (10.1..=13.9).contains(&x) {
+                let d = (y - 9.0).abs() - 0.76;
+                let seg = if d <= -r { PI * r * r } else { r * r * (d / r).acos() - d * (r * r - d * d).sqrt() };
+                let want = PI * r * r - deep * seg;
+                assert!((volume(&out) - want).abs() < 1e-6 * want, "({x}, {y}): {} vs {want}", volume(&out));
+            }
+        }
+    }
+
     #[test]
     fn slots_across_plane_faces_with_round_boundaries() {
         let mut tags = TagAllocator::default();

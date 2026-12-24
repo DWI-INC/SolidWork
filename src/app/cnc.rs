@@ -845,6 +845,9 @@ impl App {
             if large(ui, Icon::PrGcode, "NC-Code\nexportieren", ok, false).on_hover_text(tip).clicked() {
                 self.cnc_export();
             }
+            if large(ui, Icon::MachineCam, "Kameras", true, self.cams.open).on_hover_text("Maschinenkameras: Livebild von Druckern und Maschinen ansehen").clicked() {
+                self.cams_toggle();
+            }
         });
         self.tool_file_group(ui, crate::filetypes::CAM, true);
         group(ui, "Schließen", |ui| {

@@ -24,11 +24,12 @@ pub enum SetPage {
     Keyboard,
     Files,
     Print,
+    Cams,
     About,
 }
 
 impl SetPage {
-    pub const ALL: [SetPage; 8] = [SetPage::Display, SetPage::Keys, SetPage::Mouse, SetPage::Pad, SetPage::Keyboard, SetPage::Files, SetPage::Print, SetPage::About];
+    pub const ALL: [SetPage; 9] = [SetPage::Display, SetPage::Keys, SetPage::Mouse, SetPage::Pad, SetPage::Keyboard, SetPage::Files, SetPage::Print, SetPage::Cams, SetPage::About];
     pub fn name(self) -> &'static str {
         match self {
             SetPage::Display => "Darstellung",
@@ -38,6 +39,7 @@ impl SetPage {
             SetPage::Keyboard => "Tastatur",
             SetPage::Files => "Dateien & Ordner",
             SetPage::Print => "3D-Druck",
+            SetPage::Cams => "Maschinenkameras",
             SetPage::About => "Über SolidWork",
         }
     }
@@ -50,6 +52,7 @@ impl SetPage {
             SetPage::Keyboard => Icon::TlFeatList,
             SetPage::Files => Icon::Open,
             SetPage::Print => Icon::PrPrinter,
+            SetPage::Cams => Icon::MachineCam,
             SetPage::About => Icon::Help,
         }
     }
@@ -117,6 +120,7 @@ impl App {
                                         SetPage::Keyboard => self.settings_keyboard(ui),
                                         SetPage::Files => self.settings_files(ui),
                                         SetPage::Print => self.settings_print(ui),
+                                        SetPage::Cams => self.settings_cams(ui),
                                         SetPage::About => self.settings_about(ui),
                                     }
                                 });

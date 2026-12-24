@@ -251,6 +251,7 @@ acts! {
         Settings "app.settings" "Einstellungen" Direct(ALL) [c(Key::Comma)]
         Messages "app.messages" "Meldungsprotokoll" Direct(ALL & !PAGE) []
         Slicer "app.slicer" "3D-Druck (Slicer) öffnen" Direct(MODEL | FEATURE) []
+        MachineCams "app.cameras" "Maschinenkameras ein/aus" Direct(ALL) []
         UiBigger "ui.bigger" "Oberfläche vergrößern" Direct(ALL) [c(Key::Plus), c(Key::Equals)]
         UiSmaller "ui.smaller" "Oberfläche verkleinern" Direct(ALL) [c(Key::Minus)]
         UiReset "ui.reset" "Oberfläche in Originalgröße" Direct(ALL) [c(Key::Num0)]

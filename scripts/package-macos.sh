@@ -95,7 +95,8 @@ if [ "$SIGN_IDENTITY" = "-" ]; then
   codesign --force --deep --sign - "$APP"
 else
   # hardened runtime and a secure timestamp: both required by the notary service. The hardened
-  # runtime blocks the microphone (Zusammenarbeit) unless the app is entitled to it.
+  # runtime blocks USB cameras (Maschinenkameras) and the microphone (Zusammenarbeit) unless the app
+  # is entitled to them.
   codesign --force --deep --options runtime --timestamp --entitlements packaging/macos/entitlements.plist --sign "$SIGN_IDENTITY" "$APP"
 fi
 codesign --verify --deep --strict "$APP"

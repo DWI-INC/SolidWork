@@ -1062,6 +1062,7 @@ mod tests {
     use super::super::primitives as prim;
     use super::*;
     use crate::kernel::builders::TagAllocator;
+    use crate::kernel::spline::NurbsSurface;
 
     /// The faces of a body taken apart, each point moved by up to `noise`.
     fn apart(b: &Body, noise: f64) -> Vec<LooseFace> {
@@ -1128,6 +1129,29 @@ mod tests {
                 assert!(r.off_surface < 1e-6 && r.gap <= 1e-3, "{r:?}");
             }
         }
+    }
+
+    /// A cone's side as a file may give it: a spline over a sliver of parameters that runs
+    /// together at an end of u.
+    #[test]
+    fn a_spline_with_its_pole_in_u_measures_and_meshes_right() {
+        let t = &mut TagAllocator::default();
+        let b = prim::cone(&Frame::WORLD, 6.0, 0.0, 8.0, t, 1).unwrap();
+        let mut faces = apart(&b, 0.0);
+        for (k, f) in faces.iter_mut().enumerate().filter(|(_, f)| !f.surface.is_planar()) {
+            let u = b.faces[k].hint.x;
+            let side = f.surface.to_nurbs(u - 2.0, u + 2.0, 0.0, 8.0).unwrap().swapped();
+            let (ku, kv) = (side.basis_u().reparametrized(0.0002, 0.0009), side.basis_v().reparametrized(-0.1, 1.1));
+            let odd = NurbsSurface::new(ku, kv, side.rows()).unwrap();
+            assert!(odd.has_pole_in_u() && !odd.conditioned().has_pole_in_u());
+            assert!(odd.eval(0.0003, 0.2).distance(odd.conditioned().eval(0.25, 1.0 / 7.0)) < 1e-12);
+            // swapped twice, once here and once by `conditioned`: the normal is the cone's again
+            f.surface = Surface::Nurbs(odd.conditioned());
+        }
+        let (h, _) = sew(&faces, 1e-5).unwrap();
+        close(&h, 96.0 * std::f64::consts::PI);
+        let mesh = crate::kernel::csg::signed_volume(&super::super::tess::tessellate(&h, &Default::default()));
+        assert!((mesh - 96.0 * std::f64::consts::PI).abs() < 0.01 * mesh, "{mesh}");
     }
 
     #[test]

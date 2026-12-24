@@ -16,7 +16,7 @@ when it lands, with tests and before/after timings. None of it is a rewrite for 
 | 5 | Exact rounds and chamfers on the B-rep (rolling ball on analytic face pairs, blend surfaces) | 8–10k | round/chamfer features | |
 | 6 | Offsets, shells, draft on the B-rep (`brep::offset`) | 4–6k | shell, thicken, draft | **6a done** (shell, draft) |
 | 7 | Free-form: robust NURBS–NURBS marching, trimmed-surface tessellation, knot tools | 5–7k | surface features, imported free-form parts | |
-| 8 | STEP import straight into B-rep bodies | 2–3k | import, then booleans on imported parts | **8a done** (separate solids) |
+| 8 | STEP import straight into B-rep bodies | 2–3k | import, then booleans on imported parts | **8a, 8b done** (one or several solids) |
 
 ## Stage 1 (done): `src/kernel/ssi`
 
@@ -112,7 +112,7 @@ cylinders are now written as `ELLIPSE`, not as splines through mesh points.
   body is validated. Anything it cannot do is an `Err`, never a wrong body.
 - `brep::tess` tessellates trimmed curved faces (constrained Delaunay of the boundary and an
   interior uv grid) so split cylinder and cone faces mesh cleanly.
-- `Body::append` joins shells that do not touch.
+- `Body::append` puts the shells of another body beside the body's own (touching ones: stage 8b).
 - Regeneration (`model::regen`): `TagAllocator` keeps the solid's exact body and each tool
   feature's exact body, keyed by a fingerprint of the polygons they belong to. `apply_tool`
   and patterns run the B-rep boolean when both are known and fall back to polygon CSG
@@ -211,7 +211,7 @@ cylinders are now written as `ELLIPSE`, not as splines through mesh points.
   holes) and `tests/brep_boolean.rs` (the bracket with a round on the boss top and foot and a
   chamfer: every feature exact, the volume within 10⁻³ of the one worked out by hand;
   the polygon kernel loses the concave foot round there).
-- Next: variable and full rounds, corner transitions, shells, drafts and sheet metal on exact
+- Next (corner transitions: Stage 5a): variable and full rounds, shells, drafts and sheet metal on exact
   bodies; reusing the tessellation of faces a boolean leaves unchanged.
 
 ## Stage 6a (done): exact shells and drafts
@@ -267,7 +267,7 @@ cylinders are now written as `ELLIPSE`, not as splines through mesh points.
   `slots_across_plane_faces_with_round_boundaries`, against volumes worked out by hand. Cuts that
   only touch a cylinder or graze it (0.1 mm on a radius of 18) may still be refused.
 - Release timings: not measured yet.
-- Left: a tolerance per vertex and edge in the body itself, solids that touch, closed spline
+- Left: a tolerance per vertex and edge in the body itself, closed spline
   surfaces with a seam, missing faces, slivers; the circuit-board parts still read the mesh only.
 
 ## Rules for every stage
@@ -276,3 +276,64 @@ cylinders are now written as `ELLIPSE`, not as splines through mesh points.
 - New tests for each piece. `cargo test` stays green with no new warnings.
 - Release timings on `examples/stepbench.rs` and `examples/loadbench.rs`, before and after.
 - Fallback to the polygon path whenever the exact path refuses a case, never a failed regen.
+
+## Stage 8b (done): several solids in one part, touching or not
+
+- `brep::lumps` finds the solids of a body: the shells connected by edges, and each void with the
+  smallest solid around it. `boolean` treats solids that lie close to one another one by one: a cut
+  goes through every solid it meets and leaves the walls between them, a union joins exactly the
+  solids the added one touches. So holes, patterns, mirrors, rounds and shells after an import work
+  on assemblies in one file. Bodies whose solids are apart take the same way as before.
+- The import sews each solid once and places the result (mirrored places too), so all solids of a
+  file end up in one body. It is refused when the kernel does not find the same solids in it again.
+  The message says how many there are, or which one kept the file from being exact.
+- The last solid of the XIAO board failed for a spline face over 0.0007 of u that runs together in a
+  point at an end of u. Spline surfaces of a file now go over [0, 1]² with such a pole at an end of v
+  (`NurbsSurface::conditioned`), where the integrals and the tessellation expect it, and the
+  projection reports it (`Proj::u_free`).
+- Splines are evaluated without fetching memory (`spline::Table`); that took most of the import.
+- Curve ends are looked for within the chord error of the face meshes, too far where a wall is only
+  0.01 mm high (copper let into the board). A pair that is refused is done again with a sixteenth of
+  that error on the faces where the bodies meet (`Side::refine_near`, 8 to 11 of 789 faces). An edge
+  of one body that runs through a face of the other splits that face (`Ctx::edges_through`), so a
+  hole centred on the side or corner of a plate is exact now.
+- Measured on the XIAO board (release build, other builds running): import 4.9 s; a 0.4 mm drill
+  through everything 0.2 to 6.6 s. A grid of 36 drills meets solids at 72 places: 65 exact, 7
+  refused, none with a wrong volume. The second try saves about 40 of the 144 booleans.
+- Tests: `brep::lumps` (stacks, nested balls, mirrors, touching tools, against volumes worked out by
+  hand), `a_spline_with_its_pole_in_u_measures_and_meshes_right`, `a_drill_across_a_wall_of_a_hundredth`,
+  `a_hole_centred_on_an_edge_or_a_corner`,
+  `tests/step_heal.rs` (two plates that touch, drilled; the whole board: 32 solids).
+- Left: STEP export writes solids that touch as facets (`step_export` works on the welded polygons),
+  a scaled place in an assembly, a report per solid when only one of many fails, the 7
+  refused drills above, which fall back to polygons (looked into so far: the button, where the drill
+  nearly touches the edge of a fillet).
+
+## Stage 5a (done): rounds that meet in a corner
+
+- `brep::blendnet` makes one tool for all rounded edges that meet, instead of one tool per edge:
+  the strips end in planes both sides share, so the new faces and the edges between them are laid
+  down exactly and the boolean only cuts the part's own faces. Corners it makes, all with one radius:
+  edges that run on into each other (line into arc: cylinder into torus), two edges of a corner of
+  three planes (mitre, an ellipse), three edges of such a corner (a spherical triangle).
+- The Round feature uses it wherever rounded edges share an end point (`meeting_rounds`,
+  `exact_round_net` in `regen.rs`); tangent chains go to it edge by edge. Before, any corner, any
+  tangent chain and Feine Rundungen took the whole feature to the polygon kernel, and with it
+  everything after it.
+- Safety: the tool has to be a valid closed body, and when it ends in corners all round, exactly its
+  volume must come or go. Otherwise the feature falls back to the polygon rounds as before.
+- Feine Rundungen are a matter of the mesh only now (`tessellate_fine`: 48 steps to a right angle on
+  the faces of that feature); the mitre no longer depends on the option.
+- Two faults that showed up on the way: `Topology` merged faces of different surfaces where the
+  first facets along their edge are less than 4° apart (four mitred rounds were one face), and a
+  cylinder strip with slanting ends was triangulated with inner points between the rulings, one row
+  too many. Such strips are meshed along their rulings now (`tess::ruled`).
+- Tests: `brep::blendnet` (blocks, a triangular prism, a pocket, a plate with rounded uprights,
+  against formulas to 1e-9 and 1e-7), `tests/exact_rounds.rs` (the feature, with a hole and a shell
+  after it).
+- Measured (release build, best of 10, a block 60 × 40 × 30 with r = 5): the rim of one face 5.2 ms
+  instead of 1.6 ms, all twelve edges 247 ms instead of 237 ms. The polygon result is still worked
+  out every time as the fallback; for the twelve edges it takes nearly all of the time.
+- Left, on the polygon path: different radii or convex and concave edges in one corner, more than
+  three edges, corners with a curved face that is not tangent, setbacks, variable and full rounds,
+  rounds that run over the border of a face, chamfer corners cut flat (Eckfase).

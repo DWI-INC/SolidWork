@@ -436,6 +436,7 @@ The solvers and numerical exports use 64-bit floating point (about 15–16 signi
 - In *Slicer*, select the printer, filament and print profile. Step through the sliced layers to inspect walls, infill and supports before exporting G-code.
 - In *CNC*, set the machine, stock and work origin. Play back the toolpaths to see the remaining stock and inspect any reported collisions before exporting NC code.
 - **Zusammenarbeit**: several people work on one project at the same time over the local network, with roles, locks, tasks, chat, speech, reviews and branches; no internet or account ([docs/COLLABORATION.md](docs/COLLABORATION.md)).
+- **Machine cameras** (*Kameras* in Werkzeuge ▸ Fertigung, Slicer and CNC): live pictures of printers and machines by stream address, USB, or the interfaces of Moonraker, OctoPrint, Artillery M1 Pro and Bambu Lab; tiles, main picture and full screen. What was checked, and what not: [docs/MACHINE_CAMERAS.md](docs/MACHINE_CAMERAS.md)
 - In *Formenbau* (also Datei ▸ Neu ▸ Fertigung ▸ Formenbau), take the open part (or a part, STEP or STL file) as reference model, set the shrinkage (isotropic or per axis) and the workpiece allowance, and pick the pull direction. The draft analysis colours every face by its draft and marks undercuts; the parting line follows the outer silhouette and the parting surface runs through it to the workpiece edge. Sprue, runner, gate and cooling bores are optional. *Volumen teilen* splits the workpiece minus part and feed system into cavity and core (on a worker thread), *Form öffnen* moves the halves apart, and both halves export as STL or STEP.
 
 | FDM layer preview | CNC stock simulation |
@@ -552,6 +553,8 @@ src/pcb      printed circuit boards: symbols, footprints, schematic (netlist, ER
              Excellon / IPC-2581 / pick-and-place, KiCad s-expression files, 3D part models
 src/collab   working together over the local network: host, sync, permissions, speech
              (docs/COLLABORATION.md)
+src/machcam  machine cameras: adapters per maker, streams, decoding, keychain
+             (docs/MACHINE_CAMERAS.md)
 src/mcp.rs   MCP server for AI assistants (stdio JSON-RPC, tools over model/regen/export)
 ```
 
@@ -565,6 +568,7 @@ cargo test                                   # unit + end-to-end workflow tests
 cargo test --test mcp_server                 # MCP server driven over stdin/stdout
 cargo test --test simulation                 # solvers against textbook results
 cargo test --test pcb                        # schematic, board, DRC, Gerber, KiCad files
+cargo test --test machine_cameras            # camera streams against servers on this computer
 FREO_KICAD_DEMOS=<kicad>/demos cargo test --test kicad_real   # KiCad's own demo projects
 cargo run --release --bin kernel_demo -- out # regenerate sample parts and render PNGs
 cargo run --release --example stepcheck -- <folder>   # import every STEP file in a folder

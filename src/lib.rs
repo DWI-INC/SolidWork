@@ -8,6 +8,7 @@ pub mod eng;
 pub mod filetypes;
 pub mod icon;
 pub mod kernel;
+pub mod machcam;
 pub mod macos_open;
 pub mod mcp;
 pub mod model;

@@ -83,6 +83,8 @@ impl App {
         }
         set("print3d", self.print.to_json());
         set("cnc", self.cnc.to_json());
+        // without passwords: those are in the keychain
+        set("cameras", self.cams.to_json());
         // the board kept between sessions is the first window's; others ask to save theirs
         if !self.extra_window {
             set("pcb", self.pcb.to_json());
@@ -128,6 +130,9 @@ impl App {
                 self.pcb.set_project(crate::pcb::Project::new("PCB0001"));
                 self.pcb.dir = None;
             }
+        }
+        if let Some(s) = get("cameras") {
+            self.cams.load_json(&s);
         }
         if let Some(s) = get("cnc") {
             self.cnc.load_json(&s);

@@ -131,6 +131,65 @@ fn edge_path(c: &EdgeChain, sa: &crate::kernel::brep::Surface, sb: &crate::kerne
     Some(EdgePath::Circle { c: centre, axis, start: p0, sweep })
 }
 
+type EdgeItem = (EdgeChain, crate::kernel::brep::blend::EdgeSection, [f64; 2]);
+
+/// The items on their own, and the rounds that share an end point with another one, convex and
+/// concave ones apart.
+fn meeting_rounds(items: &[EdgeItem], tol: f64) -> (Vec<&EdgeItem>, Vec<Vec<&EdgeItem>>) {
+    let rounds = |i: &EdgeItem| matches!(i.1, crate::kernel::brep::blend::EdgeSection::Round { .. });
+    let ends = |i: &EdgeItem| if i.0.closed || i.0.points.is_empty() { vec![] } else { vec![i.0.points[0], *i.0.points.last().unwrap()] };
+    let all: Vec<Vec<V3>> = items.iter().map(ends).collect();
+    let meets = |k: usize| rounds(&items[k]) && (0..items.len()).any(|j| j != k && rounds(&items[j]) && all[k].iter().any(|p| all[j].iter().any(|q| p.distance(*q) <= tol)));
+    let (net, single): (Vec<usize>, Vec<usize>) = (0..items.len()).partition(|&k| meets(k));
+    let part = |convex: bool| net.iter().map(|&k| &items[k]).filter(|i| i.0.convex == convex).collect::<Vec<_>>();
+    (single.into_iter().map(|k| &items[k]).collect(), [part(true), part(false)].into_iter().filter(|n| !n.is_empty()).collect())
+}
+
+/// The body with the edges of `net` rounded by one exact tool (`brep::blendnet`). None when an
+/// edge or a corner is not one it makes, or the boolean refuses.
+fn exact_round_net(t: &Topology, net: &[&EdgeItem], body: crate::kernel::brep::Body, tol: f64, tags: &mut TagAllocator, fid: u64) -> Option<crate::kernel::brep::Body> {
+    use crate::kernel::brep::blend::{EdgeFaces, EdgeSection};
+    use crate::kernel::brep::blendnet::{round_net, RoundEdge};
+    use crate::kernel::brep::boolean::{boolean, BoolOp};
+    use crate::kernel::brep::query::volume;
+    let mask = (1u32 << crate::kernel::topology::BODY_SHIFT) - 1;
+    let mut edges = vec![];
+    for (c, section, reach) in net {
+        let EdgeSection::Round { r } = *section else { return None };
+        let surf = |f: usize| tags.exact.get(&(t.face_tag(f) & mask)).cloned();
+        let surfs = [surf(c.face_a)?, surf(c.face_b)?];
+        let path = edge_path(c, &surfs[0], &surfs[1], tol)?;
+        // the surfaces' own normals, on the side the polygons face
+        let normal = |s: &crate::kernel::brep::Surface, n: V3| {
+            let uv = s.project(c.points[0]).uv;
+            let m = s.normal(uv.x, uv.y);
+            if m.dot(n) < 0.0 { -m } else { m }
+        };
+        let faces = EdgeFaces { n1: normal(&surfs[0], c.n_a[0]), n2: normal(&surfs[1], c.n_b[0]), f1: c.f_a[0], f2: c.f_b[0], convex: c.convex };
+        let k0 = tags.counter;
+        let own = [0; 5].map(|_: u32| tags.next(fid));
+        if let Some(k) = edge_gen_key(t, c, builders::KEY_ROUND) {
+            tags.key_since(k0, k);
+        }
+        edges.push(RoundEdge { path, faces, surfs, r, reach: *reach, tags: own });
+    }
+    let at = |p: V3| t.chains.iter().filter(|c| !c.closed && c.points.len() > 1).flat_map(|c| [c.points[0], c.points[c.points.len() - 1]]).filter(|q| q.distance(p) <= tol).count();
+    let tool = round_net(&edges, tol, &at, &mut || tags.next(fid)).ok()?;
+    for f in &tool.body.faces {
+        tags.exact.insert(f.tag, f.surface.clone());
+    }
+    let out = boolean(&body, &tool.body, if net[0].0.convex { BoolOp::Subtract } else { BoolOp::Union }).ok()?;
+    // a tool that ends in corners all round takes or adds itself whole, else a round runs over
+    // the border of a face
+    if tool.flush {
+        let (v, change) = (volume(&tool.body), (volume(&body) - volume(&out)).abs());
+        if (change - v).abs() > 1e-6 * v + 1e-9 * volume(&body) {
+            return None;
+        }
+    }
+    Some(out)
+}
+
 /// A body under a rigid motion or a mirror (whichever `x` is).
 fn moved_body(b: &crate::kernel::brep::Body, x: &Xform) -> Option<crate::kernel::brep::Body> {
     if x.m.determinant() < 0.0 {
@@ -2437,7 +2496,7 @@ return Some("Fläche");
             let s = self.tags.solid.clone().filter(|s| s.0 == fingerprint(&self.polys))?;
             boolean(&s.1, &t.1, if remove { BoolOp::Subtract } else { BoolOp::Union }).ok()?
         };
-        let polys = csg::orient_outward(crate::kernel::brep::tess::tessellate(&body, &Default::default()));
+        let polys = builders::solid_polygons(&self.tags, &body);
         let vol = csg::signed_volume(&polys);
         if polys.is_empty() || !(vol > 0.0) {
             return None;
@@ -2514,7 +2573,7 @@ return Some("Fläche");
     /// Makes `body` the solid and returns its polygons (None, changing nothing, when it does not
     /// tessellate to a solid).
     fn take_exact(&mut self, body: crate::kernel::brep::Body) -> Option<Vec<CPolygon>> {
-        let polys = csg::orient_outward(crate::kernel::brep::tess::tessellate(&body, &Default::default()));
+        let polys = builders::solid_polygons(&self.tags, &body);
         let vol = csg::signed_volume(&polys);
         if polys.is_empty() || !(vol > 0.0) {
             return None;
@@ -2586,7 +2645,7 @@ return Some("Fläche");
     /// None when the solid has no exact body, an edge is neither straight between planes nor
     /// circular between surfaces about its axis, or a boolean refuses; the caller keeps the
     /// polygon result `reference` then. `SW_BREP_CHECK=1` compares the volumes.
-    fn exact_edge_tools(&mut self, t: &Topology, items: &[(EdgeChain, crate::kernel::brep::blend::EdgeSection, [f64; 2])], reference: &[CPolygon], fid: u64) -> Option<Vec<CPolygon>> {
+    fn exact_edge_tools(&mut self, t: &Topology, items: &[(EdgeChain, crate::kernel::brep::blend::EdgeSection, [f64; 2])], reference: &[CPolygon], fine: bool, fid: u64) -> Option<Vec<CPolygon>> {
         use crate::kernel::brep::blend::{edge_tool, EdgeFaces};
         use crate::kernel::brep::boolean::{boolean, BoolOp};
         use crate::kernel::builders::fingerprint;
@@ -2597,7 +2656,13 @@ return Some("Fläche");
         let tol = (t.bbox.diagonal() * 1e-7).max(1e-9);
         let mask = (1u32 << crate::kernel::topology::BODY_SHIFT) - 1;
         let mut tags = self.tags.clone();
-        for (c, section, reach) in items {
+        let before = tags.counter;
+        // rounded edges that meet are cut with one tool for them and their corners
+        let (single, nets) = meeting_rounds(items, tol);
+        for net in &nets {
+            body = exact_round_net(t, net, body, tol, &mut tags, fid)?;
+        }
+        for (c, section, reach) in single {
             let sa = tags.exact.get(&(t.face_tag(c.face_a) & mask))?.clone();
             let sb = tags.exact.get(&(t.face_tag(c.face_b) & mask))?.clone();
             let path = edge_path(c, &sa, &sb, tol)?;
@@ -2613,7 +2678,11 @@ return Some("Fläche");
             }
             body = boolean(&body, &tool, if c.convex { BoolOp::Subtract } else { BoolOp::Union }).ok()?;
         }
-        let polys = csg::orient_outward(crate::kernel::brep::tess::tessellate(&body, &Default::default()));
+        if fine {
+            let new: Vec<u32> = body.faces.iter().filter(|f| f.tag > before && !f.surface.is_planar()).map(|f| f.tag).collect();
+            tags.fine.extend(new);
+        }
+        let polys = builders::solid_polygons(&tags, &body);
         let vol = csg::signed_volume(&polys);
         if polys.is_empty() || !(vol > 0.0) {
             return None;
@@ -2639,7 +2708,7 @@ return Some("Fläche");
         let body = self.tags.solid.clone().filter(|s| s.0 == fingerprint(&self.polys))?.1.clone();
         let m = moved_body(&body, x)?;
         let body = boolean(&body, &m, BoolOp::Union).ok()?;
-        let polys = csg::orient_outward(crate::kernel::brep::tess::tessellate(&body, &Default::default()));
+        let polys = builders::solid_polygons(&self.tags, &body);
         let vol = csg::signed_volume(&polys);
         if polys.is_empty() || !(vol > 0.0) {
             return None;
@@ -2696,7 +2765,7 @@ return Some("Fläche");
             body = boolean(&body, &tool, if op == Op::Cut { BoolOp::Subtract } else { BoolOp::Union }).ok()?;
             i = j;
         }
-        let polys = csg::orient_outward(crate::kernel::brep::tess::tessellate(&body, &Default::default()));
+        let polys = builders::solid_polygons(&self.tags, &body);
         let vol = csg::signed_volume(&polys);
         if polys.is_empty() || !(vol > 0.0) {
             return None;
@@ -3635,6 +3704,8 @@ return Some("Fläche");
                         Some(cr) => Some(t.chains[t.match_chain(cr).ok_or(format!("Satz {}: die Steuerkurve wurde nicht gefunden.", si + 1))?].points.clone()),
                         None => None,
                     };
+                    // the exact tools take each chain on its own two surfaces
+                    let raw: Vec<EdgeChain> = picked.iter().map(|p| p.0.clone()).collect();
                     // a constant radius rounds tangent chains as one edge
                     if !set.variable && driving.is_none() {
                         let anchor = picked[0].1;
@@ -3766,34 +3837,29 @@ return Some("Fläche");
                         }
                         let k0 = self.tags.counter;
                         let mut tool = builders::edge_tool_ends(c, &section, reach, &mut self.tags, fid);
-                        let mut mitred = false;
                         for (v, nrm) in ends[ci].iter().flatten() {
                             let tag = self.tags.next(fid);
                             tool = builders::clip_halfspace(&tool, *v, *nrm, tag);
-                            mitred = true;
                         }
                         if let Some(k) = edge_gen_key(&t, c, builders::KEY_ROUND) { self.tags.key_since(k0, k); }
                         shown.extend(tool.iter().cloned());
-                        if mitred {
-                            exact_items = None;
-                        }
                         cur = if c.convex { csg::subtract_local(&cur, &tool) } else { csg::union_local(&cur, &tool) };
                         let constant = !set.variable && driving.is_none() && !set.chord && set.section == RoundSection::Circular && set.shape == crate::kernel::corner::CornerShape::Circular;
-                        // a chord round of constant chord is a circular round of the radius
-                        // that chord spans between the faces (the same along the edges the
-                        // exact tools take, whose face angle does not change)
-                        let exact_r = if constant {
-                            Some(a)
-                        } else if set.chord && !set.variable && driving.is_none() && set.shape == crate::kernel::corner::CornerShape::Circular {
-                            Some(a / (2.0 * (0.5 * c.n_a[0].dot(c.n_b[0]).clamp(-0.999, 0.999).acos()).sin()).max(1e-6))
-                        } else {
-                            None
-                        };
-                        match (&mut exact_items, exact_r) {
-                            (Some(v), Some(r)) => v.push((c.clone(), crate::kernel::brep::blend::EdgeSection::Round { r }, reach)),
-                            _ => exact_items = None,
-                        }
                         done.push((c.clone(), if constant { Some(a) } else { None }));
+                    }
+                    // a chord round of constant chord is a circular round of the radius that chord
+                    // spans between the faces (the same along the edges the exact tools take,
+                    // whose face angle does not change)
+                    let circular = !set.variable && driving.is_none() && set.shape == crate::kernel::corner::CornerShape::Circular;
+                    if !circular || (!set.chord && set.section != RoundSection::Circular) {
+                        exact_items = None;
+                    }
+                    if let Some(items) = &mut exact_items {
+                        for c in raw {
+                            let r = if set.chord { r0 / (2.0 * (0.5 * c.n_a[0].dot(c.n_b[0]).clamp(-0.999, 0.999).acos()).sin()).max(1e-6) } else { r0 };
+                            let reach = if set.extend_surfaces && !c.closed { [r0; 2] } else { t.tool_end_reach(&c, r0 * 0.02) };
+                            items.push((c, crate::kernel::brep::blend::EdgeSection::Round { r }, reach));
+                        }
                     }
                 }
                 // Übergänge: where three rounds meet in a corner, a vertex blend joins them
@@ -3801,9 +3867,6 @@ return Some("Fläche");
                 // corner is a sphere octant
                 let chains: Vec<EdgeChain> = done.iter().map(|x| x.0.clone()).collect();
                 let corners = edge_corners(&chains, tol);
-                if !corners.is_empty() {
-                    exact_items = None; // vertex blends are polygon tools
-                }
                 for (p, list) in corners {
                     if d.surface {
                         continue;
@@ -3827,7 +3890,7 @@ return Some("Fläche");
                     self.quilts.push((fid, surfaces));
                     return Ok(());
                 }
-                match exact_items.and_then(|items| self.exact_edge_tools(&t, &items, &cur, fid)) {
+                match exact_items.and_then(|items| self.exact_edge_tools(&t, &items, &cur, d.fine, fid)) {
                     Some(p) => {
                         self.res.exact_booleans.push(fid);
                         cur = p;
@@ -3973,7 +4036,7 @@ return Some("Fläche");
                     self.quilts.push((fid, surfaces));
                     return Ok(());
                 }
-                match exact_items.and_then(|items| self.exact_edge_tools(&t, &items, &cur, fid)) {
+                match exact_items.and_then(|items| self.exact_edge_tools(&t, &items, &cur, false, fid)) {
                     Some(p) => {
                         self.res.exact_booleans.push(fid);
                         cur = p;

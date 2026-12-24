@@ -527,6 +527,8 @@ pub enum Icon {
     MoStyle,
     MoFreestyle,
     // 3D-Druck
+    /// Maschinenkameras
+    MachineCam,
     PrPrinter,
     PrSlice,
     PrLayFlat,
@@ -1399,6 +1401,15 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, enabled: bool) {
             pts.push((14.0, 13.5));
             k.poly(&[(2.0, 9.0), (4.0, 4.5), (8.0, 2.5), (12.0, 4.5), (14.0, 9.0), (14.0, 13.5), (2.0, 13.5)], GL_T, Some(GL_O));
             let _ = pts;
+        }
+        MachineCam => {
+            // a camera on its bracket, looking at the plate
+            k.path(&[(8.0, 10.0), (8.0, 13.0)], 1.8, MID);
+            k.poly(&[(3.5, 13.0), (12.5, 13.0), (12.5, 14.6), (3.5, 14.6)], rgb(212, 168, 64), Some(BROWN));
+            k.poly(&[(1.5, 3.0), (10.5, 3.0), (10.5, 10.0), (1.5, 10.0)], rgb(70, 76, 84), Some(DARK));
+            k.poly(&[(10.5, 5.6), (14.5, 3.6), (14.5, 9.4), (10.5, 7.4)], MID, Some(DARK));
+            k.circle((6.0, 6.5), 2.3, rgb(90, 170, 226), Some((0.8, WHITE)));
+            k.circle((3.0, 4.4), 0.7, rgb(214, 48, 40), None);
         }
         PrPrinter => {
             // frame, gantry with print head, plate with a part on it

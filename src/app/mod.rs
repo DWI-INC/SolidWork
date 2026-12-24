@@ -17,6 +17,7 @@ pub mod blech;
 pub mod breadboard;
 pub mod breadboard_ext;
 pub mod camera;
+pub mod camwizard;
 pub mod cnc;
 pub mod collab;
 pub mod pcb;
@@ -49,6 +50,7 @@ pub mod formatedit;
 pub mod idea;
 pub mod keymap;
 pub mod livesim;
+pub mod machinecam;
 pub mod mechanism;
 pub mod minibar;
 pub mod modelcmds;
@@ -509,6 +511,8 @@ pub struct App {
     pub collab: collab::CollabUi,
     /// 3D-Druck: printer, filament, quality, placement on the plate, slicing and preview
     pub print: print3d::PrintUi,
+    /// Maschinenkameras: live pictures of printers and machines
+    pub cams: machinecam::CamUi,
     /// CNC: machine, material, tools, toolpaths, simulation and crash check
     pub cnc: cnc::CncUi,
     /// Formenbau: reference part, draft, parting, core and cavity
@@ -638,6 +642,7 @@ impl App {
             weld: Default::default(),
             collab: Default::default(),
             print: Default::default(),
+            cams: Default::default(),
             cnc: Default::default(),
             mould: Default::default(),
             pcb: Default::default(),

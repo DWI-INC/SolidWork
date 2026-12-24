@@ -1486,6 +1486,9 @@ impl App {
             {
                 self.mould_open();
             }
+            if large(ui, Icon::MachineCam, "Kameras", true, self.cams.open).on_hover_text("Maschinenkameras: Livebild von Druckern und Maschinen ansehen").clicked() {
+                self.cams_toggle();
+            }
         });
     }
 
@@ -1865,6 +1868,9 @@ impl App {
                 .clicked()
             {
                 self.print_send();
+            }
+            if large(ui, Icon::MachineCam, "Kameras", true, self.cams.open).on_hover_text("Maschinenkameras: Livebild von Druckern und Maschinen ansehen").clicked() {
+                self.cams_toggle();
             }
             stack(ui, |ui| {
                 if small(ui, Icon::PrStats, "Statistik", has_result, self.print.stats_open).clicked() {

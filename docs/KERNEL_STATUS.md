@@ -43,23 +43,23 @@ den vorherigen Stand angewandt.
 | Bereich | Produktive Zeilen | Fertig implementiert | Getestet | Offene Arbeit |
 |---|---:|---|---|---|
 | Numerik und Prädikate | 2.124 | adaptive orient/incircle-Prädikate, SVD/QR, Quadratur, BVH, konvexe Hüllen | 40 Modultests | robuste 3D-Prädikate im Boolean nutzen, Intervallarithmetik, dünnbesetzte Löser |
-| Analytische Kurven und Flächen | 670 | Ebene, Zylinder, Kegel, Kugel, Torus, Gerade, Kreis, Ellipse, exakter Versatz | 10 Modultests | exakte Rotations- und Extrusionsflächen von Splines (heute Polylinien), Regelflächen, Schraubflächen |
-| NURBS und Freiform | 929 | Auswertung, Interpolation, Teilkurven, G2/G3-Ecken | 16 Modultests | Freiformflächen als B-rep-Fläche im Produktpfad, Lofts, Sweeps, Approximation mit Fehlerschranke |
+| Analytische Kurven und Flächen | 678 | Ebene, Zylinder, Kegel, Kugel, Torus, Gerade, Kreis, Ellipse, exakter Versatz | 10 Modultests | exakte Rotations- und Extrusionsflächen von Splines (heute Polylinien), Regelflächen, Schraubflächen |
+| NURBS und Freiform | 977 | Auswertung, Interpolation, Teilkurven, G2/G3-Ecken | 16 Modultests | Freiformflächen als B-rep-Fläche im Produktpfad, Lofts, Sweeps, Approximation mit Fehlerschranke |
 | Schnitt, Projektion, Kurvenverfolgung | 2.197 | analytische Schnitte, Marching, getrimmte Flächen, Kurvengraph | 58 Modultests; tests/ssi_kernel.rs | NURBS–NURBS mit garantierten Zweigen, Berührschnitte, Kurve–Fläche exakt |
-| B-rep-Topologie und Körperaufbau | 2.146 | Extrusion und Rotation exakt; Sweep, Loft, Schraube nur als Polygone | 12 Modultests; tests/exact_booleans.rs | exakte Sweeps, Lofts und verjüngte Extrusionen, Schalen als eigene Topologiestufe, vollständige Invariantenprüfung |
-| Booleans | 1.736 | exakt für analytische Flächen, Polygon-CSG als Rückfall | 18 Modultests; tests/brep_boolean.rs | Freiformflächen, nicht-mannigfaltige Ergebnisse, Netze unveränderter Flächen wiederverwenden |
-| Heilung und Toleranzen | 1.302 | lose Flächen zu Körpern nähen: Lücken und Splitterkanten bis 0,01 mm schließen, T-Stöße teilen, Nähte entfernen, Flächen ausrichten, Fehler mit Ort; Ecken nach Polygon-Booleans auf exakte Flächen setzen | 8 Modultests; tests/step_heal.rs, tests/exact_booleans.rs | Toleranz je Ecke und Kante im Körper, Splitterflächen, fehlende Flächen ergänzen, geschlossene Freiformflächen mit Naht |
-| Rundungen und Fasen | 112 | konstante Rundung und Fase an geraden und kreisförmigen Kanten exakt | 3 Modultests; tests/brep_boolean.rs | Eckübergänge, variable und volle Rundungen, Kanten zwischen beliebigen Flächen |
+| B-rep-Topologie und Körperaufbau | 2.139 | Extrusion und Rotation exakt; Sweep, Loft, Schraube nur als Polygone | 12 Modultests; tests/exact_booleans.rs | exakte Sweeps, Lofts und verjüngte Extrusionen, Schalen als eigene Topologiestufe, vollständige Invariantenprüfung |
+| Booleans | 2.050 | exakt für analytische Flächen, auch mit mehreren sich berührenden Körpern je Teil; Polygon-CSG als Rückfall | 26 Modultests; tests/brep_boolean.rs | Freiformflächen, nicht-mannigfaltige Ergebnisse, Netze unveränderter Flächen wiederverwenden |
+| Heilung und Toleranzen | 1.302 | lose Flächen zu Körpern nähen: Lücken und Splitterkanten bis 0,01 mm schließen, T-Stöße teilen, Nähte entfernen, Flächen ausrichten, Fehler mit Ort; Ecken nach Polygon-Booleans auf exakte Flächen setzen | 9 Modultests; tests/step_heal.rs, tests/exact_booleans.rs | Toleranz je Ecke und Kante im Körper, Splitterflächen, fehlende Flächen ergänzen, geschlossene Freiformflächen mit Naht |
+| Rundungen und Fasen | 450 | konstante Rundung und Fase an geraden und kreisförmigen Kanten exakt; Rundungen, die sich treffen: Kugelecke, Gehrung, tangentialer Übergang | 9 Modultests; tests/exact_rounds.rs, tests/brep_boolean.rs | Ecken mit verschiedenen Radien oder aus Innen- und Außenkanten, Eckfase, variable und volle Rundungen, Kanten zwischen beliebigen Flächen |
 | Versatz, Schale, Schräge | 364 | Schale (innen, außen, Dicke je Fläche) und Formschräge exakt, solange keine Fläche verschwindet | 7 Modultests; tests/exact_shell_draft.rs, tests/shell_options.rs | verschwindende und sich teilende Flächen, ausgeschlossene Flächen, Aufdicken von Sammelflächen |
-| Tessellation und Netze | 1.559 | wasserdichte Netze exakter Körper, Constrained Delaunay, Netzreduktion | 17 Modultests | krümmungsgesteuerte Freiformnetze, inkrementelle Neuvernetzung, Qualitätsgarantien |
-| Parametrik, Regeneration, Referenzen | 9.294 | KE-Folge, Beziehungen, Muster, Referenzen über Erzeugerschlüssel | 1 Modultests; tests/topological_naming.rs, tests/reference_owners.rs, tests/regen_cache.rs | Topologieabbildung durch exakte Booleans (geteilt, vereint), Abhängigkeitsgraph statt linearer Folge |
+| Tessellation und Netze | 1.629 | wasserdichte Netze exakter Körper, Constrained Delaunay, Netzreduktion | 17 Modultests | krümmungsgesteuerte Freiformnetze, inkrementelle Neuvernetzung, Qualitätsgarantien |
+| Parametrik, Regeneration, Referenzen | 9.391 | KE-Folge, Beziehungen, Muster, Referenzen über Erzeugerschlüssel | 1 Modultests; tests/topological_naming.rs, tests/reference_owners.rs, tests/regen_cache.rs | Topologieabbildung durch exakte Booleans (geteilt, vereint), Abhängigkeitsgraph statt linearer Folge |
 | Skizzen und Bedingungslöser | 1.389 | Levenberg–Marquardt für 2D-Skizzen, geschlossene Profile | 2 Modultests; tests/sketch_and_patterns.rs | Zerlegung in Teilsysteme, Freiheitsgrad- und Konfliktdiagnose, 3D-Skizzen |
-| CAD-Import und -Export | 2.695 | STEP-Import als exakter Körper (Netz als Rückfall), STEP-Export mit exakten Flächen | 11 Modultests; tests/step_heal.rs, tests/step_exact.rs, tests/export_formats.rs | mehrere sich berührende Körper exakt, IGES- und SAT-Flächen, AP242-PMI |
+| CAD-Import und -Export | 2.702 | STEP-Import als exakter Körper, auch mehrere sich berührende (Netz als Rückfall), STEP-Export mit exakten Flächen | 11 Modultests; tests/step_heal.rs, tests/step_exact.rs, tests/export_formats.rs | Export sich berührender Körper mit exakten Flächen, IGES- und SAT-Flächen, AP242-PMI |
 | Direktmodellierung, Blech, Flächen | 3.181 | Flächen verschieben, Blech mit Abwicklung, Sammelflächen – alle auf Polygonen | 0 Modultests; tests/flex_direct.rs, tests/sheetmetal.rs, tests/surface_features.rs | auf exakte Körper umstellen (`brep::offset::with_surfaces` ist die Grundlage) |
 | Analyse und Ansichten | 823 | Masseneigenschaften und Querschnitte auf exakten Flächen, verdeckte Kanten | 3 Modultests; tests/analysis.rs | exakte Silhouetten, Krümmungs- und Wandstärkenanalyse auf B-rep |
-| **Summe** | **30.521** | | 206 Modultests | Ziel 250.000 (12.2 %) |
+| **Summe** | **31.396** | | 221 Modultests | Ziel 250.000 (12.6 %) |
 
-Nicht gezählt: 4.074 Zeilen unbenutzter Code, 3.590 Zeilen Testcode in denselben Dateien. Physische Zeilen der Dateien: 43.852.
+Nicht gezählt: 4.087 Zeilen unbenutzter Code, 3.901 Zeilen Testcode in denselben Dateien. Physische Zeilen der Dateien: 45.322.
 <!-- kernel_loc:end -->
 
 „Fertig implementiert“ beschreibt, was heute im Produktpfad läuft, nicht den vollen Umfang des
@@ -72,6 +72,8 @@ Bereichs.
 | 2026-12-23 | Ausgangsstand | 28.171 | |
 | 2026-12-23 | Schale und Formschräge auf exakten Körpern (`brep::offset`) | 28.647 | +476 |
 | 2026-12-23 | Heilung und exakter STEP-Import (`brep::heal`, `step_import::exact`), Schnitte an runden Rändern (`ssi::trim`) | 30.521 | +1.874 |
+| 2026-12-24 | Mehrere sich berührende Körper je Teil (`brep::lumps`), Schnitte längs fremder Kanten und an sehr niedrigen Wänden (`brep::boolean`) | 30.884 | +363 |
+| 2026-12-24 | Rundungen, die sich in Ecken treffen (`brep::blendnet`), Netz längs der Mantellinien (`tess::ruled`) | 31.396 | +512 |
 
 ## Befund zum Ausgangsstand
 
@@ -127,10 +129,10 @@ offen. Aufgefüllt wird nicht.
 
 ### Nächste Schritte
 
-1. **Mehrere Körper je Import** (Etappe 8, Rest): Baugruppen, deren Körper sich berühren, bleiben
-   heute ein Netz.
-2. **Eckübergänge bei Rundungen** (Etappe 5): der häufigste Grund, aus dem ein Teil heute den
-   exakten Pfad verlässt.
-3. **Toleranz je Ecke und Kante** (Etappe 4, Rest): im Körper gespeichert und von den Booleans
+1. **Toleranz je Ecke und Kante** (Etappe 4, Rest): im Körper gespeichert und von den Booleans
    beachtet.
-4. **Verschwindende Flächen beim Versatz** (Etappe 6, Rest).
+2. **Verschwindende Flächen beim Versatz** (Etappe 6, Rest).
+3. **STEP-Export sich berührender Körper** (Etappe 8, Rest): sie werden heute als Facetten
+   geschrieben, weil der Export auf den verschweißten Polygonen arbeitet.
+4. **Übrige Ecken und variable Rundungen** (Etappe 5, Rest): verschiedene Radien in einer Ecke,
+   Innen- und Außenkanten zusammen, Eckfase.

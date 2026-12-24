@@ -477,9 +477,11 @@ impl eframe::App for App {
         let before = self.screen();
         self.close_question_keys(ctx);
         self.question_keys(ctx);
+        self.cam_keys(ctx);
         self.run_acts(ctx);
         dlgkit::begin_frame(ctx);
         self.frame(ctx, frame);
+        self.cams_window(ctx);
         self.settings_window(ctx);
         self.question_ui(ctx);
         self.close_question_ui(ctx);

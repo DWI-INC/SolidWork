@@ -622,6 +622,10 @@ impl Topology {
                 let crease = c < cos_sharp || (self.tags[p] != self.tags[q] && c < cos_tagged);
                 if self.tags[p] != self.tags[q] && c < 1.0 - 1e-9 && tangent(p, q, k) {
                     // tangent seam between two surfaces: separate faces, no edge
+                } else if self.tags[p] != self.tags[q] && c < 1.0 - 1e-9 {
+                    // two surfaces meeting at an angle, however flat the first facets along it
+                    // (the mitre of two rounds starts tangent to their common face)
+                    sharp.push((k, p, q));
                 } else if crease && !(self.tags[p] == self.tags[q] && c > cos_folded && tangent(p, q, k)) {
                     sharp.push((k, p, q));
                 } else {

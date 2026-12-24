@@ -29,7 +29,13 @@ the output follows the firmware's documented syntax and passes the automated che
 OctoPrint, Moonraker, Duet (RRF/DSF), Bambu LAN MQTT – see `slicer::network`; tested against
 recorded/mock protocols only.
 
+## Cameras
+
+Live pictures by MJPEG, single pictures, RTSP(S), USB and the interfaces of Moonraker, OctoPrint, Artillery
+M1 Pro and Bambu Lab: see [MACHINE_CAMERAS.md](MACHINE_CAMERAS.md) for what was checked with what. No physical
+device was tested. Pictures are shown, not evaluated.
+
 ## Not available
 
-Cameras, load cells, accelerometers, filament sensors, enclosure heaters: no integration
+Load cells, accelerometers, filament sensors, enclosure heaters: no integration
 (Hardware-dependent).

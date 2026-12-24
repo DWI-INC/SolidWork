@@ -65,6 +65,13 @@ transistor and the scope's 1 MΩ.
 | `slicer::backend` | 1 | outputs bound to technologies, unavailable technologies refused |
 | `slicer::resin` | 3 | mask area vs polygon (±0.05 mm²), binary without AA, holes dark; suction cup, trapped resin, island, volume, out-of-area error; SL1 round trip (CRC, names, PNG size, lit pixels), CRC-32 check value |
 
+## Machine cameras (`tests/machine_cameras.rs`, unit tests in `machcam`, `app::machinecam`, `app::camwizard`)
+
+Servers on this computer: ffmpeg (MJPEG) and Python (pictures) as foreign ones; stand-ins for RTSP(S), Moonraker,
+OctoPrint, Artillery and Bambu Lab, with RTP recordings and video made by ffmpeg in `tests/data/camera`
+(`tls-key.der` there is a key made for the tests only). Checked are colours and orientation of the pictures, sign-in, certificates, consent before any
+connection, secrets in messages and settings, reconnecting, the limits and leaving at once.
+
 ## Manual / end-to-end checks done
 
 * `solidwork-cli mesh-check` on a generated gear (exit 0) and a broken STL (repaired to a

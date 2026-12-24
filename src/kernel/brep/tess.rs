@@ -16,7 +16,7 @@ use crate::kernel::triangulate::triangulate;
 /// The polygons of one face (as `tessellate` makes them).
 pub fn face_polygons(b: &Body, f: usize, opt: &TessOptions) -> Vec<CPolygon> {
     let mut out = vec![];
-    face_polys(b, f, opt, &mut out);
+    face_polys(b, f, opt, &|_| *opt, &mut out);
     out
 }
 
@@ -24,20 +24,42 @@ pub fn face_polygons(b: &Body, f: usize, opt: &TessOptions) -> Vec<CPolygon> {
 pub fn tessellate(b: &Body, opt: &TessOptions) -> Vec<CPolygon> {
     let mut out = vec![];
     for f in 0..b.faces.len() {
-        face_polys(b, f, opt, &mut out);
+        face_polys(b, f, opt, &|_| *opt, &mut out);
     }
     out
 }
 
-fn face_polys(b: &Body, f: usize, opt: &TessOptions, out: &mut Vec<CPolygon>) {
+/// `tessellate`, the faces whose tag `is_fine` accepts and the edges round them under `fine`.
+pub fn tessellate_fine(b: &Body, opt: &TessOptions, fine: &TessOptions, is_fine: &dyn Fn(u32) -> bool) -> Vec<CPolygon> {
+    let faces: Vec<bool> = b.faces.iter().map(|f| is_fine(f.tag)).collect();
+    // both faces at an edge take the same samples
+    let mut edges = vec![false; b.edges.len()];
+    for (f, _) in b.faces.iter().zip(&faces).filter(|(_, fine)| **fine) {
+        f.loops.iter().flat_map(|&l| &b.loops[l].coedges).for_each(|&c| edges[b.coedges[c].edge] = true);
+    }
+    let pick = |yes: bool| if yes { *fine } else { *opt };
+    let mut out = vec![];
+    for f in 0..b.faces.len() {
+        face_polys(b, f, &pick(faces[f]), &|e| pick(edges[e]), &mut out);
+    }
+    out
+}
+
+fn face_polys(b: &Body, f: usize, opt: &TessOptions, at_edge: &dyn Fn(usize) -> TessOptions, out: &mut Vec<CPolygon>) {
     let face = &b.faces[f];
     let sg = if face.sense { 1.0 } else { -1.0 };
-    let loops: Vec<Vec<(V2, V3)>> = face.loops.iter().map(|&l| b.loop_uv(f, l, opt)).collect();
+    let loops: Vec<Vec<(V2, V3)>> = face.loops.iter().map(|&l| b.loop_uv_by(f, l, at_edge)).collect();
     if loops.is_empty() || loops[0].len() < 2 {
         return;
     }
     if !face.surface.is_planar() && loops.len() == 1 {
         if let Some(polys) = grid(face, &loops[0], opt, sg) {
+            out.extend(polys);
+            return;
+        }
+    }
+    if loops.len() == 1 {
+        if let Some(polys) = ruled(face, &loops[0], sg) {
             out.extend(polys);
             return;
         }
@@ -192,6 +214,62 @@ fn grid(face: &Face, bnd: &[(V2, V3)], opt: &TessOptions, sg: f64) -> Option<Vec
     Some(out)
 }
 
+/// Facets along the straight lines of a cylinder or cone between two border curves sampled at
+/// the same u, whatever their shape (a round between two mitres). None for any other border.
+fn ruled(face: &Face, bnd: &[(V2, V3)], sg: f64) -> Option<Vec<CPolygon>> {
+    let s = &face.surface;
+    if !matches!(s, Surface::Cylinder { .. } | Surface::Cone { .. }) {
+        return None;
+    }
+    let n = bnd.len();
+    let (lo, hi) = bnd.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| (a.min(q.0.x), b.max(q.0.x)));
+    let eu = (hi - lo) * 1e-7;
+    // each side of the border runs up or down in u, or along a straight line
+    let way = |i: usize| {
+        let d = bnd[(i + 1) % n].0.x - bnd[i % n].0.x;
+        if d.abs() <= eu { 0 } else { d.signum() as i32 }
+    };
+    let start = (0..n).find(|&i| way(i) == 1 && way(i + n - 1) != 1)?;
+    let mut i = start;
+    let mut run = |dir: i32| -> Vec<(V2, V3)> {
+        let from = i;
+        while way(i) == dir && i < start + n {
+            i += 1;
+        }
+        (from..=i).map(|k| bnd[k % n]).collect()
+    };
+    let there = run(1);
+    let end = run(0).len();
+    let mut back = run(-1);
+    let begin = run(0).len();
+    // once round, with at most one line at either end
+    if i != start + n || end > 2 || begin > 2 || there.len() != back.len() {
+        return None;
+    }
+    back.reverse();
+    if there.iter().zip(&back).any(|(a, b)| (a.0.x - b.0.x).abs() > eu) {
+        return None;
+    }
+    let side = |k: usize| back[k].0.y - there[k].0.y;
+    let mid = side(there.len() / 2).signum();
+    if (0..there.len()).any(|k| side(k) * mid < 0.0) {
+        return None;
+    }
+    let at = |q: &(V2, V3)| CVertex { p: q.1, n: s.normal(q.0.x, q.0.y) * sg };
+    let mut out = vec![];
+    for k in 0..there.len() - 1 {
+        let q = [at(&there[k]), at(&there[k + 1]), at(&back[k + 1]), at(&back[k])];
+        let c = (there[k].0 + there[k + 1].0 + back[k].0 + back[k + 1].0) * 0.25;
+        let outward = s.normal(c.x, c.y) * sg;
+        if csg::dedupe(q.to_vec()).len() == 4 {
+            out.extend(csg::quad(q[0], q[1], q[2], q[3], face.tag).into_iter().map(|p| if p.plane.n.dot(outward) < 0.0 { p.flipped() } else { p }));
+        } else {
+            push_oriented(csg::dedupe(q.to_vec()), outward, face.tag, &mut out);
+        }
+    }
+    Some(out)
+}
+
 /// The arc length between samples along each parameter direction near uv: from the normal
 /// curvature of the iso-lines (infinite along a straight one).
 fn steps_at(s: &Surface, uv: V2, opt: &TessOptions) -> (f64, f64) {
@@ -265,8 +343,9 @@ fn trimmed(face: &Face, loops: &[Vec<(V2, V3)>], opt: &TessOptions, sg: f64) -> 
     if !du.is_finite() && !dv.is_finite() {
         return None;
     }
-    let nu = if du.is_finite() { (span.x / du).ceil().clamp(1.0, 400.0) as usize } else { 1 };
-    let nv = if dv.is_finite() { (span.y / dv).ceil().clamp(1.0, 400.0) as usize } else { 1 };
+    let nu = if du.is_finite() { (span.x / du - 1e-6).ceil().clamp(1.0, 400.0) as usize } else { 1 };
+    let nv = if dv.is_finite() { (span.y / dv - 1e-6).ceil().clamp(1.0, 400.0) as usize } else { 1 };
+    // (the steps come from differences: their noise must not add a row)
     let (du, dv) = (span.x / nu as f64, span.y / nv as f64);
     // work in grid units so the Delaunay criterion sees cells as squares
     let to = |p: V2| V2::new((p.x - lo.x) / du, (p.y - lo.y) / dv);

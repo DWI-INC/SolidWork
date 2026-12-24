@@ -7,6 +7,10 @@
   local network, each in a SolidWork of their own. Host from the window or with `solidwork --serve`,
   roles and responsibilities, locks, conflicts, tasks, chat, speech, annotations, reviews, versions and
   branches. No internet, cloud or account. See docs/COLLABORATION.md.
+* Maschinenkameras (`machcam`, `app::machinecam`, `app::camwizard`): live pictures of printers and machines
+  as tiles, main picture or full screen, with a setup in five steps. MJPEG, single pictures, RTSP(S) with H.264/H.265,
+  USB, and the interfaces of Moonraker, OctoPrint, Artillery M1 Pro and Bambu Lab (the last ones not tried
+  on a machine yet). Passwords are kept in the system's keychain. See docs/MACHINE_CAMERAS.md.
 * Default keys for the features that had none: D Drehen, Z Zug-KE, V Verbund, B Bohrung, F Fase,
   H Schale, N Schräge, L Rippe, M Muster, G Spiegeln, E Ebene, A Achse, K Koordinatensystem (beside
   S Skizze, X Profil, R Rundung). Tooltips and menus show them; all can be changed in Einstellungen.
@@ -21,6 +25,13 @@
   0.01 mm are closed, wrongly turned faces turned), so holes, rounds and shells after an import work
   on the true geometry. Where a file does not close, the message names the place and the part comes
   in as a mesh as before. Inner voids of a solid are read now.
+* STEP files with several solids open as exact solids too, also when they touch (a chip on its board).
+  A hole goes through every solid it meets and leaves the walls between them; material that is added
+  joins the solids it touches. The message says how many solids there are.
+* Rounds that meet in a corner stay exact (`brep::blendnet`): ball corners, mitres and tangent chains
+  come out as true spheres, cylinders and tori, and what follows (holes, shells, STEP) goes on with
+  them. Rounds round a corner are mitred without "Feine Rundungen", which now only sets how
+  fine they are drawn.
 * App-Design (Einstellungen ▸ Darstellung): besides „Original“ there is „Rot“, which shows the green
   File tab, accents, highlights and icons in red. Either can be made the standard SolidWork starts
   with. Green with a meaning (in Ordnung, Y axis, selected geometry, circuit boards) stays green.
@@ -37,6 +48,8 @@
   (`app::navinput`). Menus and tips show the keys as they are set.
 
 ### Fixed
+* Two rounds that meet in a mitre are two faces with an edge between them, also where they start
+  tangent to their common face.
 * A cut across a flat face with a round edge (a slot through a boss or a bore) runs on the exact body
   now; it used to fall back to the polygon kernel without a word.
 * The Einstellungen window opens on every screen (it was drawn on the Startseite only).

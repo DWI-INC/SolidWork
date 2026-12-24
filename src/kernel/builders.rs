@@ -26,6 +26,16 @@ pub struct TagAllocator {
     /// regenerations as long as the sketch entity exists, so two faces of one feature that face
     /// the same way can be told apart (topological naming)
     pub key: HashMap<u32, u64>,
+    /// tags of the faces to mesh finely (Feine Rundungen)
+    pub fine: std::collections::HashSet<u32>,
+}
+
+/// The solid's exact body as polygons, the faces in `tags.fine` with `ROUND_SEGMENTS_FINE`
+/// steps to a right angle.
+pub fn solid_polygons(tags: &TagAllocator, body: &super::brep::Body) -> Vec<CPolygon> {
+    let opt = super::brep::TessOptions::default();
+    let fine = super::brep::TessOptions { max_angle: std::f64::consts::FRAC_PI_2 / ROUND_SEGMENTS_FINE as f64, ..opt };
+    orient_outward(super::brep::tess::tessellate_fine(body, &opt, &fine, &|t| tags.fine.contains(&t)))
 }
 
 /// Generator key of the start cap of an extrusion.

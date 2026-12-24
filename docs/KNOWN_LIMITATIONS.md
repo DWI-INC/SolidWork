@@ -16,6 +16,8 @@
 * **MSLA**: no support generation; no anti-aliasing calibration; SL1 orientation/mirroring as
   per format description, unverified; proprietary formats unsupported.
 * **Credentials**: printer API keys are stored with the connection settings, not in an OS
-  keychain.
+  keychain (those of machine cameras are).
+* **Machine cameras**: no physical camera or printer was tested; no WebRTC; H.264/H.265 and USB
+  need an installed ffmpeg on Windows and Linux (see MACHINE_CAMERAS.md).
 * **Not started**: NodeSlice, Farm scheduling, Vision, LiveSlice, plugin permissions, GPU,
   topology optimisation, direct B-rep slicing (see IMPLEMENTATION_STATUS.md).
